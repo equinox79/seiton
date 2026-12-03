@@ -118,6 +118,7 @@
                                 </RadioMenuFlyoutItem.Icon>
                             </RadioMenuFlyoutItem>
                             <MenuFlyoutSeparator />
+                            <ToggleMenuFlyoutItem x:Name="ShowExtensionsItem" Text="ファイル名拡張子" IsChecked="True" Click="ShowExtensions_Click" />
                             <ToggleMenuFlyoutItem x:Name="ShowHiddenItem" Text="隠しファイルを表示" IsChecked="True" Click="ShowHidden_Click" />
                         </MenuFlyout>
                     </DropDownButton.Flyout>
@@ -287,11 +288,11 @@
                                         <Image Source="{x:Bind Icon, Mode=OneWay}" Width="20" Height="20" />
                                         <FontIcon Glyph="{x:Bind Glyph}" FontSize="18" Visibility="{x:Bind GlyphVisibility, Mode=OneWay}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                                     </Grid>
-                                    <TextBlock Text="{x:Bind Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="{x:Bind NameVisibility, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind ToolTipText}" />
+                                    <TextBlock Text="{x:Bind DisplayName, Mode=OneWay}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="{x:Bind NameVisibility, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind ToolTipText}" />
                                     <TextBlock Text="{x:Bind Location}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind LocationVisibility}" />
                                     <TextBox
                                         x:Name="RenameBox"
-                                        Text="{x:Bind Name}"
+                                        Text="{x:Bind DisplayName}"
                                         MinWidth="220"
                                         MinHeight="26"
                                         Padding="6,2"
@@ -337,7 +338,7 @@
                                     <FontIcon Glyph="{x:Bind Glyph}" FontSize="56" Visibility="{x:Bind GlyphVisibility, Mode=OneWay}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                                 </Grid>
                                 <TextBlock
-                                    Text="{x:Bind Name}"
+                                    Text="{x:Bind DisplayName, Mode=OneWay}"
                                     TextAlignment="Center"
                                     TextWrapping="Wrap"
                                     MaxLines="2"
@@ -345,7 +346,7 @@
                                     Visibility="{x:Bind NameVisibility, Mode=OneWay}" />
                                 <TextBox
                                     x:Name="RenameBox"
-                                    Text="{x:Bind Name}"
+                                    Text="{x:Bind DisplayName}"
                                     TextAlignment="Center"
                                     TextWrapping="Wrap"
                                     MinHeight="26"

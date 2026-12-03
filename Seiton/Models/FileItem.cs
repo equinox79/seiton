@@ -77,6 +77,18 @@ public sealed class FileItem : INotifyPropertyChanged
     public Visibility RenameVisibility => _isRenaming ? Visibility.Visible : Visibility.Collapsed;
 
     public required string Name { get; init; }
+
+    /// <summary>拡張子を隠すか（全タブ共通）。変えたら <see cref="NotifyDisplayNameChanged"/> で表示を更新する。</summary>
+    public static bool HideExtensions { get; set; }
+
+    /// <summary>ファイルの拡張子（"." を含む）の長さ。フォルダー・ドライブ・先頭だけが "." の名前（.gitignore など）は 0。</summary>
+    public int ExtensionLength => Kind == FileItemKind.File && Name.LastIndexOf('.') is > 0 and var dot ? Name.Length - dot : 0;
+
+    /// <summary>一覧に出す名前。拡張子を隠す設定のときは、ファイルの拡張子を除く。</summary>
+    public string DisplayName => HideExtensions ? Name[..^ExtensionLength] : Name;
+
+    public void NotifyDisplayNameChanged() =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DisplayName)));
     public required string FullPath { get; init; }
     public required FileItemKind Kind { get; init; }
     public DateTime? Modified { get; init; }

@@ -177,6 +177,24 @@ public sealed partial class FolderView : UserControl
         if (sender is FrameworkElement { Tag: string tag }) ApplySort(_sortColumn, tag == "Descending");
     }
 
+    // ---- 拡張子の表示（全タブ共通） ----
+
+    private static event Action? ExtensionsVisibilityChanged;
+
+    private void ShowExtensions_Click(object sender, RoutedEventArgs e)
+    {
+        FileItem.HideExtensions = !ShowExtensionsItem.IsChecked;
+        AppSettings.Current.HideExtensions = FileItem.HideExtensions;
+        AppSettings.Current.Save();
+        ExtensionsVisibilityChanged?.Invoke(); // 他のタブも更新する
+    }
+
+    private void OnExtensionsVisibilityChanged()
+    {
+        ShowExtensionsItem.IsChecked = !FileItem.HideExtensions;
+        foreach (var item in _allItems.Concat(_items).Distinct()) item.NotifyDisplayNameChanged();
+    }
+
     // ---- 隠しファイルの表示 ----
 
     private bool _showHidden = true;
@@ -231,6 +249,9 @@ public sealed partial class FolderView : UserControl
         _previewVisible = settings.PreviewPane;
         _showHidden = settings.ShowHidden;
         ShowHiddenItem.IsChecked = _showHidden;
+        FileItem.HideExtensions = settings.HideExtensions;
+        ShowExtensionsItem.IsChecked = !FileItem.HideExtensions;
+        ExtensionsVisibilityChanged += OnExtensionsVisibilityChanged;
         ApplyPreviewVisibility();
         ApplyViewMode();
         UpdateSortIcons();
@@ -239,6 +260,7 @@ public sealed partial class FolderView : UserControl
     /// <summary>タブを閉じるときに呼ぶ。</summary>
     public void Close()
     {
+        ExtensionsVisibilityChanged -= OnExtensionsVisibilityChanged;
         _loadCts?.Cancel();
         _thumbnailCts.Cancel();
         _refreshTimer.Stop();
@@ -1052,13 +1074,11 @@ public sealed partial class FolderView : UserControl
             var box = FindDescendant<TextBox>(container);
             if (box is null) return;
 
-            box.Text = item.Name;
+            // 拡張子を隠しているときは基本名だけを編集する（確定時に拡張子を付け直す）
+            box.Text = item.DisplayName;
             box.Focus(FocusState.Programmatic);
             // ファイルは拡張子を除いた部分だけを選択する（エクスプローラーと同じ）
-            var length = item.Kind == FileItemKind.File && item.Name.LastIndexOf('.') > 0
-                ? item.Name.LastIndexOf('.')
-                : item.Name.Length;
-            box.Select(0, length);
+            box.Select(0, box.Text.Length - (FileItem.HideExtensions ? 0 : item.ExtensionLength));
         });
     }
 
@@ -1090,8 +1110,10 @@ public sealed partial class FolderView : UserControl
         if (!item.IsRenaming) return; // Enter の後の LostFocus などで二重に呼ばれる
         item.IsRenaming = false;
 
-        var name = box.Text.Trim();
-        if (name.Length == 0 || name == item.Name) return;
+        var typed = box.Text.Trim();
+        if (typed.Length == 0) return;
+        var name = FileItem.HideExtensions ? typed + item.Name[^item.ExtensionLength..] : typed; // 隠している拡張子は保つ
+        if (name == item.Name) return;
         if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
         {
             StatusText.Text = "ファイル名に次の文字は使えません: \\ / : * ? \" < > |";

@@ -13,6 +13,7 @@ internal sealed class AppSettings
     public bool SortDescending { get; set; }
     public bool PreviewPane { get; set; }
     public bool ShowHidden { get; set; } = true;
+    public bool HideExtensions { get; set; }
 
     public int? WindowX { get; set; }
     public int? WindowY { get; set; }
