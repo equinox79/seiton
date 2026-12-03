@@ -12,6 +12,7 @@ internal sealed class AppSettings
     public string SortColumn { get; set; } = "Name";
     public bool SortDescending { get; set; }
     public bool PreviewPane { get; set; }
+    public bool ShowHidden { get; set; } = true;
 
     public int? WindowX { get; set; }
     public int? WindowY { get; set; }

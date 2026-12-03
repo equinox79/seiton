@@ -72,6 +72,37 @@
                 <Button x:Name="NewFolderButton" Click="NewFolder_Click" Style="{StaticResource ToolButtonStyle}" ToolTipService.ToolTip="新しいフォルダー (Ctrl+Shift+N)">
                     <FontIcon Glyph="&#xE8F4;" FontSize="14" />
                 </Button>
+                <AppBarSeparator Padding="2,0" />
+                <Button x:Name="CutButton" Click="Cut_Click" IsEnabled="False" Style="{StaticResource ToolButtonStyle}" ToolTipService.ToolTip="切り取り (Ctrl+X)">
+                    <FontIcon Glyph="&#xE8C6;" FontSize="14" />
+                </Button>
+                <Button x:Name="CopyButton" Click="Copy_Click" IsEnabled="False" Style="{StaticResource ToolButtonStyle}" ToolTipService.ToolTip="コピー (Ctrl+C)">
+                    <FontIcon Glyph="&#xE8C8;" FontSize="14" />
+                </Button>
+                <Button x:Name="PasteButton" Click="Paste_Click" Style="{StaticResource ToolButtonStyle}" ToolTipService.ToolTip="貼り付け (Ctrl+V)">
+                    <FontIcon Glyph="&#xE77F;" FontSize="14" />
+                </Button>
+                <Button x:Name="RenameButton" Click="Rename_Click" IsEnabled="False" Style="{StaticResource ToolButtonStyle}" ToolTipService.ToolTip="名前の変更 (F2)">
+                    <FontIcon Glyph="&#xE8AC;" FontSize="14" />
+                </Button>
+                <Button x:Name="DeleteButton" Click="Delete_Click" IsEnabled="False" Style="{StaticResource ToolButtonStyle}" ToolTipService.ToolTip="削除 (Delete)">
+                    <FontIcon Glyph="&#xE74D;" FontSize="14" />
+                </Button>
+                <AppBarSeparator Padding="2,0" />
+                <DropDownButton x:Name="SortButton" Height="32" Padding="8,0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="並べ替え">
+                    <FontIcon Glyph="&#xE8CB;" FontSize="14" />
+                    <DropDownButton.Flyout>
+                        <MenuFlyout Placement="Bottom" Opening="SortMenu_Opening">
+                            <RadioMenuFlyoutItem x:Name="SortNameItem" Text="名前" GroupName="SortColumn" Tag="Name" Click="SortColumn_Click" />
+                            <RadioMenuFlyoutItem x:Name="SortModifiedItem" Text="更新日時" GroupName="SortColumn" Tag="Modified" Click="SortColumn_Click" />
+                            <RadioMenuFlyoutItem x:Name="SortTypeItem" Text="種類" GroupName="SortColumn" Tag="Type" Click="SortColumn_Click" />
+                            <RadioMenuFlyoutItem x:Name="SortSizeItem" Text="サイズ" GroupName="SortColumn" Tag="Size" Click="SortColumn_Click" />
+                            <MenuFlyoutSeparator />
+                            <RadioMenuFlyoutItem x:Name="SortAscendingItem" Text="昇順" GroupName="SortOrder" Tag="Ascending" Click="SortOrder_Click" />
+                            <RadioMenuFlyoutItem x:Name="SortDescendingItem" Text="降順" GroupName="SortOrder" Tag="Descending" Click="SortOrder_Click" />
+                        </MenuFlyout>
+                    </DropDownButton.Flyout>
+                </DropDownButton>
                 <DropDownButton x:Name="ViewButton" Height="32" Padding="8,0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="表示">
                     <FontIcon x:Name="ViewButtonIcon" Glyph="&#xE8FD;" FontSize="14" />
                     <DropDownButton.Flyout>
@@ -86,6 +117,8 @@
                                     <FontIcon Glyph="&#xE8FD;" />
                                 </RadioMenuFlyoutItem.Icon>
                             </RadioMenuFlyoutItem>
+                            <MenuFlyoutSeparator />
+                            <ToggleMenuFlyoutItem x:Name="ShowHiddenItem" Text="隠しファイルを表示" IsChecked="True" Click="ShowHidden_Click" />
                         </MenuFlyout>
                     </DropDownButton.Flyout>
                 </DropDownButton>

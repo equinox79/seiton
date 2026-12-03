@@ -137,22 +137,59 @@ public sealed partial class FolderView : UserControl
     {
         if (sender is not FrameworkElement { Tag: string tag } || !Enum.TryParse<SortColumn>(tag, out var column)) return;
 
-        if (column == _sortColumn)
-        {
-            _sortDescending = !_sortDescending;
-        }
-        else
-        {
-            _sortColumn = column;
-            // 日時・サイズは「新しい順／大きい順」から始めるほうが使いやすい
-            _sortDescending = column is SortColumn.Modified or SortColumn.Size;
-        }
+        // 同じ列を押したら昇降を反転、別の列なら日時・サイズは「新しい順／大きい順」から始める
+        var descending = column == _sortColumn ? !_sortDescending : column is SortColumn.Modified or SortColumn.Size;
+        ApplySort(column, descending);
+    }
+
+    private void ApplySort(SortColumn column, bool descending)
+    {
+        _sortColumn = column;
+        _sortDescending = descending;
 
         UpdateSortIcons();
         ApplyDiff(_items, Sort(_items));
         AppSettings.Current.SortColumn = _sortColumn.ToString();
         AppSettings.Current.SortDescending = _sortDescending;
         AppSettings.Current.Save(); // 並び替えのみ（選択とスクロール位置を保つ）
+    }
+
+    private void SortMenu_Opening(object? sender, object e)
+    {
+        SortNameItem.IsChecked = _sortColumn == SortColumn.Name;
+        SortModifiedItem.IsChecked = _sortColumn == SortColumn.Modified;
+        SortTypeItem.IsChecked = _sortColumn == SortColumn.Type;
+        SortSizeItem.IsChecked = _sortColumn == SortColumn.Size;
+        SortAscendingItem.IsChecked = !_sortDescending;
+        SortDescendingItem.IsChecked = _sortDescending;
+    }
+
+    private void SortColumn_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string tag } && Enum.TryParse<SortColumn>(tag, out var column))
+        {
+            ApplySort(column, _sortDescending); // 昇降は今の設定のまま
+        }
+    }
+
+    private void SortOrder_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string tag }) ApplySort(_sortColumn, tag == "Descending");
+    }
+
+    // ---- 隠しファイルの表示 ----
+
+    private bool _showHidden = true;
+
+    private void ShowHidden_Click(object sender, RoutedEventArgs e)
+    {
+        _showHidden = ShowHiddenItem.IsChecked;
+        AppSettings.Current.ShowHidden = _showHidden;
+        AppSettings.Current.Save();
+        if (_searchMode) return; // 検索結果の表示中は、次に一覧を読み込んだときに反映する
+        ApplyDiff(_items, Sort(Filter(_allItems)));
+        UpdateEmptyText();
+        UpdateStatus();
     }
 
     private void UpdateSortIcons()
@@ -192,6 +229,8 @@ public sealed partial class FolderView : UserControl
         _sortColumn = Enum.TryParse<SortColumn>(settings.SortColumn, out var column) ? column : SortColumn.Name;
         _sortDescending = settings.SortDescending;
         _previewVisible = settings.PreviewPane;
+        _showHidden = settings.ShowHidden;
+        ShowHiddenItem.IsChecked = _showHidden;
         ApplyPreviewVisibility();
         ApplyViewMode();
         UpdateSortIcons();
@@ -524,8 +563,11 @@ public sealed partial class FolderView : UserControl
     private bool _searchMode;                  // サブフォルダー検索の結果を表示中
     private CancellationTokenSource? _searchCts;
 
-    private IEnumerable<FileItem> Filter(IEnumerable<FileItem> items) =>
-        _filter.Length == 0 ? items : items.Where(i => i.Name.Contains(_filter, StringComparison.CurrentCultureIgnoreCase));
+    private IEnumerable<FileItem> Filter(IEnumerable<FileItem> items)
+    {
+        if (!_showHidden) items = items.Where(i => !i.IsHidden);
+        return _filter.Length == 0 ? items : items.Where(i => i.Name.Contains(_filter, StringComparison.CurrentCultureIgnoreCase));
+    }
 
     private void ResetSearch()
     {
@@ -576,7 +618,7 @@ public sealed partial class FolderView : UserControl
         ResetSearch();
         if (hadSearch)
         {
-            SetItems(Sort(_allItems));
+            SetItems(Sort(Filter(_allItems)));
             UpdateEmptyText();
             UpdateStatus();
         }
@@ -843,14 +885,13 @@ public sealed partial class FolderView : UserControl
                 BeginRename(ActiveList.SelectedItem as FileItem);
                 break;
             case VirtualKey.Delete:
-                // ごみ箱へ（元に戻せる）。Shift 併用の完全削除とシェルの場所はシェルに任せる
-                if (!TryDelete(SelectedFileItems().Select(i => i.FullPath).ToList())) InvokeOnSelection("delete");
+                DeleteSelection();
                 break;
             case VirtualKey.C when ctrl:
-                if (InvokeOnSelection("copy")) StatusText.Text = $"{ActiveList.SelectedItems.Count:N0} 個の項目をコピーしました";
+                CopySelection();
                 break;
             case VirtualKey.X when ctrl:
-                if (InvokeOnSelection("cut")) StatusText.Text = $"{ActiveList.SelectedItems.Count:N0} 個の項目を切り取りました";
+                CutSelection();
                 break;
             default:
                 return;
@@ -869,6 +910,38 @@ public sealed partial class FolderView : UserControl
     // ---- ファイル操作 ----
 
     private string? _pendingSelect; // 次の再列挙で選択する項目
+
+    private void CopySelection()
+    {
+        if (InvokeOnSelection("copy")) StatusText.Text = $"{ActiveList.SelectedItems.Count:N0} 個の項目をコピーしました";
+    }
+
+    private void CutSelection()
+    {
+        if (InvokeOnSelection("cut")) StatusText.Text = $"{ActiveList.SelectedItems.Count:N0} 個の項目を切り取りました";
+    }
+
+    /// <summary>ごみ箱へ（元に戻せる）。Shift 併用の完全削除とシェルの場所はシェルに任せる。</summary>
+    private void DeleteSelection()
+    {
+        if (!TryDelete(SelectedFileItems().Select(i => i.FullPath).ToList())) InvokeOnSelection("delete");
+    }
+
+    // ---- ツールバーのボタン ----
+
+    private void Cut_Click(object sender, RoutedEventArgs e) => CutSelection();
+    private void Copy_Click(object sender, RoutedEventArgs e) => CopySelection();
+    private void Paste_Click(object sender, RoutedEventArgs e) => _ = PasteAsync();
+    private void Rename_Click(object sender, RoutedEventArgs e) => BeginRename(ActiveList.SelectedItem as FileItem);
+    private void Delete_Click(object sender, RoutedEventArgs e) => DeleteSelection();
+
+    /// <summary>選択に応じて、切り取り・コピー・名前の変更・削除ボタンの有効／無効を切り替える。</summary>
+    private void UpdateToolbarState()
+    {
+        var count = SelectedFileItems().Count;
+        CutButton.IsEnabled = CopyButton.IsEnabled = DeleteButton.IsEnabled = count > 0;
+        RenameButton.IsEnabled = count == 1;
+    }
 
     /// <summary>ごみ箱へ送る（元に戻せる）。Shift 併用・シェルの場所・空の指定はシェルに任せるので false を返す。</summary>
     internal bool TryDelete(IReadOnlyList<string> paths)
@@ -1404,6 +1477,7 @@ public sealed partial class FolderView : UserControl
 
     private void FileList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        UpdateToolbarState();
         UpdateStatus();
         _ = UpdatePreviewAsync();
     }
