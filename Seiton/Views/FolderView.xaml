@@ -119,6 +119,9 @@
         <KeyboardAccelerator Key="Up" Modifiers="Menu" Invoked="Up_Invoked" />
         <KeyboardAccelerator Key="F5" Invoked="Refresh_Invoked" />
         <KeyboardAccelerator Key="L" Modifiers="Control" Invoked="FocusAddress_Invoked" />
+        <KeyboardAccelerator Key="D" Modifiers="Menu" Invoked="FocusAddress_Invoked" />
+        <KeyboardAccelerator Key="F4" Invoked="FocusAddress_Invoked" />
+        <KeyboardAccelerator Key="I" Modifiers="Control,Shift" Invoked="InvertSelection_Invoked" />
         <KeyboardAccelerator Key="N" Modifiers="Control,Shift" Invoked="NewFolder_Invoked" />
         <KeyboardAccelerator Key="V" Modifiers="Control" Invoked="Paste_Invoked" />
         <KeyboardAccelerator Key="Z" Modifiers="Control" Invoked="Undo_Invoked" />
@@ -268,10 +271,16 @@
                     BorderThickness="1"
                     CornerRadius="4"
                     Tapped="BreadcrumbHost_Tapped">
-                    <BreadcrumbBar
-                        x:Name="Breadcrumb"
-                        VerticalAlignment="Center"
-                        ItemClicked="Breadcrumb_ItemClicked" />
+                    <!-- 項目と「>」のボタンを並べる。「>」を押すとその場所のサブフォルダーを一覧で出す -->
+                    <ScrollViewer
+                        x:Name="BreadcrumbScroll"
+                        HorizontalScrollBarVisibility="Hidden"
+                        HorizontalScrollMode="Enabled"
+                        VerticalScrollMode="Disabled"
+                        VerticalScrollBarVisibility="Disabled"
+                        VerticalAlignment="Center">
+                        <StackPanel x:Name="BreadcrumbPanel" Orientation="Horizontal" />
+                    </ScrollViewer>
                 </Border>
                 <TextBox
                     x:Name="AddressBox"

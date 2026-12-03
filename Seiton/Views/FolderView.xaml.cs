@@ -736,7 +736,7 @@ public sealed partial class FolderView : UserControl
 
         var crumbs = new List<Crumb> { new("PC", ComputerPath) };
         crumbs.AddRange(chain.Select(c => new Crumb(c.Name, c.Path)));
-        Breadcrumb.ItemsSource = crumbs;
+        SetCrumbs(crumbs);
         _shellTitle = chain.Count > 0 ? chain[^1].Name : "PC";
         _shellParent = chain.Count > 1 ? chain[^2].Path : ComputerPath;
         SearchBox.PlaceholderText = $"{_shellTitle} の検索";
@@ -930,12 +930,12 @@ public sealed partial class FolderView : UserControl
         if (ShellNamespace.IsShellPath(CurrentPath))
         {
             _shellParent = null;
-            Breadcrumb.ItemsSource = new List<Crumb> { new("PC", ComputerPath) };
+            SetCrumbs(new List<Crumb> { new("PC", ComputerPath) });
             _ = LoadShellCrumbsAsync(CurrentPath);
             return;
         }
 
-        Breadcrumb.ItemsSource = BuildCrumbs(CurrentPath);
+        SetCrumbs(BuildCrumbs(CurrentPath));
         TitleChanged?.Invoke(this, CurrentPath == ComputerPath
             ? "PC"
             : IsRoot(CurrentPath) ? CurrentPath.TrimEnd('\\') : Path.GetFileName(CurrentPath));
@@ -1047,9 +1047,93 @@ public sealed partial class FolderView : UserControl
         // パンくずの項目自体のクリックはそちらで処理する
         for (var element = e.OriginalSource as DependencyObject; element is not null; element = VisualTreeHelper.GetParent(element))
         {
-            if (element is BreadcrumbBarItem) return;
+            if (element is Button) return;
         }
         BeginEditAddress();
+    }
+
+    /// <summary>パンくずを作り直す。各項目の右に「>」を置き、押すとそこのサブフォルダーを一覧で出して移動できる。</summary>
+    private void SetCrumbs(List<Crumb> crumbs)
+    {
+        BreadcrumbPanel.Children.Clear();
+        for (var i = 0; i < crumbs.Count; i++)
+        {
+            var crumb = crumbs[i];
+            var next = i + 1 < crumbs.Count ? crumbs[i + 1].Path : null;
+
+            var name = new Button
+            {
+                Content = crumb.Name,
+                Padding = new Thickness(6, 2, 6, 2),
+                MinHeight = 0,
+                MinWidth = 0,
+                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                BorderThickness = new Thickness(0),
+            };
+            name.Click += (_, _) => Navigate(crumb.Path);
+            BreadcrumbPanel.Children.Add(name);
+
+            // シェルの場所（スマホなど）は子を列挙できないので、「PC」だけに「>」を付ける
+            if (ShellNamespace.IsShellPath(crumb.Path)) continue;
+            var chevron = new Button
+            {
+                Content = new FontIcon { Glyph = "", FontSize = 10 },
+                Padding = new Thickness(4, 2, 4, 2),
+                MinHeight = 0,
+                MinWidth = 0,
+                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                BorderThickness = new Thickness(0),
+            };
+            chevron.Click += async (_, _) => await ShowCrumbMenuAsync(chevron, crumb.Path, next);
+            BreadcrumbPanel.Children.Add(chevron);
+        }
+
+        // 長いパスは右端（現在地）が見えるようにする。大きさが決まってから動かす
+        BreadcrumbPanel.SizeChanged -= BreadcrumbPanel_SizeChanged;
+        BreadcrumbPanel.SizeChanged += BreadcrumbPanel_SizeChanged;
+    }
+
+    private void BreadcrumbPanel_SizeChanged(object sender, SizeChangedEventArgs e) =>
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            BreadcrumbScroll.ChangeView(BreadcrumbScroll.ScrollableWidth, null, null, true));
+
+    private async Task ShowCrumbMenuAsync(FrameworkElement anchor, string path, string? current)
+    {
+        const int Max = 300;
+        var entries = await Task.Run(() =>
+        {
+            try
+            {
+                return path == ComputerPath
+                    ? FileSystemService.EnumerateDrives().Select(d => (d.Name, Path: d.FullPath)).ToList()
+                    : FileSystemService.EnumerateSubfolders(path, CancellationToken.None).Select(s => (s.Name, s.Path)).ToList();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return [];
+            }
+        });
+
+        var flyout = new MenuFlyout();
+        if (entries.Count == 0)
+        {
+            flyout.Items.Add(new MenuFlyoutItem { Text = "（サブフォルダーなし）", IsEnabled = false });
+        }
+        foreach (var (name, target) in entries.Take(Max))
+        {
+            var item = new MenuFlyoutItem { Text = name };
+            if (current is not null && string.Equals(target.TrimEnd('\\'), current.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+            {
+                item.FontWeight = Microsoft.UI.Text.FontWeights.Bold; // いま通っている枝
+            }
+            item.Click += (_, _) => Navigate(target);
+            flyout.Items.Add(item);
+        }
+        if (entries.Count > Max)
+        {
+            flyout.Items.Add(new MenuFlyoutItem { Text = $"ほか {entries.Count - Max:N0} 件", IsEnabled = false });
+        }
+        flyout.ShowAt(anchor);
     }
 
     private void AddressBox_KeyDown(object sender, KeyRoutedEventArgs e)
@@ -1069,11 +1153,6 @@ public sealed partial class FolderView : UserControl
     }
 
     private void AddressBox_LostFocus(object sender, RoutedEventArgs e) => EndEditAddress();
-
-    private void Breadcrumb_ItemClicked(BreadcrumbBar sender, BreadcrumbBarItemClickedEventArgs args)
-    {
-        if (args.Item is Crumb crumb) Navigate(crumb.Path);
-    }
 
     // ---- イベント ----
 
@@ -1959,5 +2038,20 @@ public sealed partial class FolderView : UserControl
     }
 
     private void NewFolder_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { _ = NewFolderAsync(); a.Handled = true; }
+    /// <summary>選択の切り替え（Ctrl+Shift+I）。選択している項目を外し、していない項目を選ぶ。</summary>
+    private void InvertSelection_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a)
+    {
+        a.Handled = true;
+        if (AddressBox.Visibility == Visibility.Visible || SearchBox.FocusState != FocusState.Unfocused) return;
+        var list = ActiveList;
+        var selected = list.SelectedItems.ToHashSet();
+        var items = list.Items.ToList();
+        list.SelectedItems.Clear();
+        foreach (var item in items)
+        {
+            if (!selected.Contains(item)) list.SelectedItems.Add(item);
+        }
+    }
+
     private void FocusAddress_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { BeginEditAddress(); a.Handled = true; }
 }

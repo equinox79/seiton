@@ -51,6 +51,8 @@ dotnet build D:\tools\seiton\Seiton -nologo -v q
 - `TabView` は `VerticalAlignment="Stretch"` を明示すること。既定のままだと高さが中身の大きさで決まり、タブが 2 つ以上のときに一覧がウィンドウの途中で終わる。
 - 拡張子を隠す設定（`FileItem.HideExtensions`）は全ファイルが対象（エクスプローラーのように登録済みの種類だけではない）。名前変更は基本名だけを編集し、確定時に元の拡張子を付け直す。
 - `SplitButton.Click` はイベント引数が `SplitButtonClickEventArgs`（通常の `Button` と型が違う）。
+- パンくずは `BreadcrumbBar` ではなく、`SetCrumbs` が項目ボタンと「>」ボタンを `StackPanel`（`ScrollViewer` 内）に並べる自前の実装。`BreadcrumbBar` の区切りは押せないため。「>」は `ShowCrumbMenuAsync` でその場所のサブフォルダー（「PC」はドライブ）を `MenuFlyout` で出して移動する（現在通っている枝は太字、300 件まで）。長いパスは `BreadcrumbPanel.SizeChanged` で右端（現在地）へスクロールする。
+- 画面操作で確認したショートカット: Alt+↑（上へ）、F4・Ctrl+L・Alt+D（アドレス欄）、Ctrl+A、Ctrl+Shift+I（選択の切り替え）。
 - `StartWatching` は通常のフォルダーのみ。シェルの場所（`::` で始まるパス）は監視・検索・新規フォルダー・テキスト プレビューを無効にしている。
 
 ## 動作確認の方法と、必ず守ること
