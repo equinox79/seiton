@@ -99,7 +99,8 @@ public sealed partial class FolderView
                 List<FileSystemService.SubfolderInfo> subfolders;
                 try
                 {
-                    subfolders = await Task.Run(() => FileSystemService.EnumerateSubfolders(node.Path, CancellationToken.None));
+                    var here = CurrentPath;
+                    subfolders = await Task.Run(() => FileSystemService.EnumerateSubfolders(node.Path, CancellationToken.None, here));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
                 {

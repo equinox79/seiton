@@ -180,7 +180,8 @@ internal static class FileSystemService
     };
 
     /// <summary>ツリー用にサブフォルダーを列挙し、それぞれがさらにサブフォルダーを持つかも調べる。</summary>
-    public static List<SubfolderInfo> EnumerateSubfolders(string path, CancellationToken token)
+    /// <param name="alsoInclude">表示中のフォルダー。そこへ向かう途中にある隠しフォルダーは、ツリーに出さないと選択が現在地とずれるため、例外的に加える（エクスプローラーと同じ）。</param>
+    public static List<SubfolderInfo> EnumerateSubfolders(string path, CancellationToken token, string? alsoInclude = null)
     {
         var list = new List<SubfolderInfo>();
         foreach (var dir in new DirectoryInfo(path).EnumerateDirectories("*", TreeOptions))
@@ -188,6 +189,18 @@ internal static class FileSystemService
             token.ThrowIfCancellationRequested();
             list.Add(new SubfolderInfo(dir.Name, dir.FullName, HasSubfolders(dir.FullName)));
         }
+
+        var prefix = Path.TrimEndingDirectorySeparator(path) + Path.DirectorySeparatorChar;
+        if (alsoInclude is not null && alsoInclude.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            var segment = alsoInclude[prefix.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+            if (segment is not null && !list.Any(s => string.Equals(s.Name, segment, StringComparison.OrdinalIgnoreCase)))
+            {
+                var hidden = new DirectoryInfo(Path.Combine(path, segment));
+                if (hidden.Exists) list.Add(new SubfolderInfo(hidden.Name, hidden.FullName, HasSubfolders(hidden.FullName)));
+            }
+        }
+
         list.Sort((a, b) => NativeMethods.LogicalComparer.Compare(a.Name, b.Name));
         return list;
     }

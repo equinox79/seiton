@@ -43,7 +43,7 @@ dotnet build D:\tools\seiton\Seiton -nologo -v q
 - ドラッグ中は `OriginalSource` が一覧になるため、ドロップ先は `VisualTreeHelper.FindElementsInHostCoordinates` でポインター位置から行を探す。
 - TreeView はデータ モード（`ItemsSource`）。展開済みの子は内部の `TreeViewList`（ListView）に並ぶので、選択・スクロールはそこから行う（`SyncTreeAsync`）。`CanDragItems=False` / `CanReorderItems=False` が必須。
 - 一覧のアイコン・サムネイルは表示された行だけ `ContainerContentChanging` で遅延取得。
-- 隠し・システム フォルダーは一覧では半透明で出し、ツリーには出さない。「隠しファイルを表示」をオフにすると一覧からも除く（`Filter`。既定はオン）。
+- 隠し・システム フォルダーは一覧では半透明で出し、ツリーには出さない。ただし表示中のフォルダーへ向かう途中の隠しフォルダー（例: `AppData`）だけは、ツリーの選択が現在地とずれないよう加える（`EnumerateSubfolders` の `alsoInclude`。別の場所へ移動して再読み込みすると消える）。「隠しファイルを表示」をオフにすると一覧からも除く（`Filter`。既定はオン）。
 - `TabView` は `VerticalAlignment="Stretch"` を明示すること。既定のままだと高さが中身の大きさで決まり、タブが 2 つ以上のときに一覧がウィンドウの途中で終わる。
 - 拡張子を隠す設定（`FileItem.HideExtensions`）は全ファイルが対象（エクスプローラーのように登録済みの種類だけではない）。名前変更は基本名だけを編集し、確定時に元の拡張子を付け直す。
 - `SplitButton.Click` はイベント引数が `SplitButtonClickEventArgs`（通常の `Button` と型が違う）。
