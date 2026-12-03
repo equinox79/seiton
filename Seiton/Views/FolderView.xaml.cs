@@ -31,11 +31,17 @@ public sealed partial class FolderView : UserControl
     /// <summary>「履歴」（最近開いたフォルダーの一覧）。実在のフォルダーではなく、ここだけの仮の場所。</summary>
     public const string HistoryPath = "seiton:history";
 
-    /// <summary>「重複ファイル」（フォルダーの中の同じ中身のファイルの一覧）。探すフォルダーは <see cref="_dupRoot"/>。</summary>
+    /// <summary>「重複ファイル」（フォルダーの中の同じ中身のファイルの一覧）。探すフォルダーは <see cref="_scanRoot"/>。</summary>
     public const string DuplicatesPath = "seiton:duplicates";
 
-    /// <summary>フォルダーではない場所（PC・履歴・重複）。新規作成・貼り付け・監視などはできない。</summary>
-    private static bool IsVirtual(string path) => path == ComputerPath || path == HistoryPath || path == DuplicatesPath;
+    /// <summary>「空フォルダー」（中にファイルが無いフォルダーの一覧）。探すフォルダーは <see cref="_scanRoot"/>。</summary>
+    public const string EmptyFoldersPath = "seiton:empty";
+
+    /// <summary>フォルダーではない場所（PC・履歴・重複・空フォルダー）。新規作成・貼り付け・監視などはできない。</summary>
+    private static bool IsVirtual(string path) => path == ComputerPath || path is HistoryPath or DuplicatesPath or EmptyFoldersPath;
+
+    /// <summary>整頓の結果の一覧（重複・空フォルダー）。探したフォルダーへ「上へ」で戻れる。</summary>
+    private static bool IsTidyResult(string path) => path is DuplicatesPath or EmptyFoldersPath;
 
     private readonly Stack<string> _back = new();
     private readonly Stack<string> _forward = new();
@@ -152,7 +158,7 @@ public sealed partial class FolderView : UserControl
     {
         var list = items.ToList();
         // 履歴は、列見出しで並べ替えるまで「開いた日時」の新しい順（読み込んだ順）のまま
-        if (CurrentPath is HistoryPath or DuplicatesPath && !_historySorted) return list;
+        if (CurrentPath is HistoryPath or DuplicatesPath or EmptyFoldersPath && !_historySorted) return list;
         list.Sort(CompareItems);
         return list;
     }
@@ -565,6 +571,7 @@ public sealed partial class FolderView : UserControl
     {
         EmptyText.Text = _filter.Length > 0 ? "検索条件に一致する項目はありません。"
             : CurrentPath == DuplicatesPath ? "重複しているファイルは見つかりませんでした。"
+            : CurrentPath == EmptyFoldersPath ? "空のフォルダーは見つかりませんでした。"
             : CurrentPath == HistoryPath ? "履歴はまだありません。開いたフォルダーが新しい順に並びます（200 件まで）。"
             : "このフォルダーは空です。";
         EmptyText.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -646,9 +653,9 @@ public sealed partial class FolderView : UserControl
 
     private void GoUp()
     {
-        if (CurrentPath == DuplicatesPath)
+        if (IsTidyResult(CurrentPath))
         {
-            Navigate(_dupRoot); // 重複の一覧から、探したフォルダーへ戻る
+            Navigate(_scanRoot); // 整頓の結果の一覧から、探したフォルダーへ戻る
             return;
         }
         if (IsVirtual(CurrentPath)) return;
@@ -666,7 +673,7 @@ public sealed partial class FolderView : UserControl
     private static string NormalizePath(string path)
     {
         if (string.IsNullOrWhiteSpace(path)) return ComputerPath;
-        if (ShellNamespace.IsShellPath(path) || path is HistoryPath or DuplicatesPath) return path; // スマホ等の解析名・履歴・重複はそのまま
+        if (ShellNamespace.IsShellPath(path) || path is HistoryPath or DuplicatesPath or EmptyFoldersPath) return path; // スマホ等の解析名・履歴・整頓の結果はそのまま
         var full = Path.GetFullPath(path);
         return IsRoot(full) ? Path.GetPathRoot(full)! : full.TrimEnd('\\');
     }
@@ -705,6 +712,10 @@ public sealed partial class FolderView : UserControl
             {
                 items = await ScanDuplicatesAsync(cts.Token);
             }
+            else if (path == EmptyFoldersPath)
+            {
+                items = await ScanEmptyFoldersAsync(cts.Token);
+            }
             else if (ShellNamespace.IsShellPath(path))
             {
                 items = await LoadShellItemsAsync(path, cts.Token);
@@ -719,7 +730,7 @@ public sealed partial class FolderView : UserControl
             SetItems(Sort(Filter(items)));
             StartWatching(path);
             if (!IsVirtual(path) && !ShellNamespace.IsShellPath(path)) FolderHistory.Record(path); // 履歴に残す
-            if (path == DuplicatesPath) SelectDuplicateExtras();
+            if (IsTidyResult(path)) SelectTidyCandidates();
             UpdateEmptyText();
             UpdateStatus();
             if (_pendingRename is string rename)
@@ -792,20 +803,54 @@ public sealed partial class FolderView : UserControl
 
     // ---- 重複ファイル ----
 
-    private string _dupRoot = "";                      // 探したフォルダー
+    private string _scanRoot = "";                      // 探したフォルダー
     private List<DuplicateGroup> _dupGroups = new();   // 見つかった組（Files[0] が残す側）
 
-    private void FindDuplicates_Click(object sender, RoutedEventArgs e)
+    private void FindDuplicates_Click(object sender, RoutedEventArgs e) => StartTidyScan(DuplicatesPath);
+
+    private void FindEmptyFolders_Click(object sender, RoutedEventArgs e) => StartTidyScan(EmptyFoldersPath);
+
+    /// <summary>表示中のフォルダー（結果の一覧なら探したフォルダー）を調べる。読み込み（LoadAsync）が探す。F5 でもう一度探す。</summary>
+    private void StartTidyScan(string resultPath)
     {
-        var root = CurrentPath == DuplicatesPath ? _dupRoot : CurrentPath;
+        var root = IsTidyResult(CurrentPath) ? _scanRoot : CurrentPath;
         if (root.Length == 0 || IsVirtual(root) || ShellNamespace.IsShellPath(root) || !Directory.Exists(root)) return;
-        _dupRoot = root;
-        Navigate(DuplicatesPath); // 読み込み（LoadAsync）が探す。F5 でもう一度探す
+        _scanRoot = root;
+        Navigate(resultPath);
     }
+
+    // ---- 空フォルダー ----
+
+    private List<DirectoryInfo> _emptyFolders = new();
+
+    private async Task<List<FileItem>> ScanEmptyFoldersAsync(CancellationToken token)
+    {
+        var root = _scanRoot;
+        var progress = new Progress<string>(text => { if (!token.IsCancellationRequested) StatusText.Text = text; });
+        var result = await Task.Run(() => EmptyFolderFinder.Find(root, progress, token), token);
+        _emptyFolders = result.Folders;
+        _dupSkipped = result.SkippedFolders;
+        return BuildEmptyItems();
+    }
+
+    private List<FileItem> BuildEmptyItems() => _emptyFolders.Select(dir =>
+    {
+        var location = Path.GetRelativePath(_scanRoot, dir.Parent?.FullName ?? "");
+        return new FileItem
+        {
+            Name = dir.Name,
+            FullPath = dir.FullName,
+            Kind = FileItemKind.Folder,
+            Modified = dir.LastWriteTime,
+            Created = dir.CreationTime,
+            TypeName = TrashLabel,
+            Location = location == "." ? "" : location,
+        };
+    }).ToList();
 
     private async Task<List<FileItem>> ScanDuplicatesAsync(CancellationToken token)
     {
-        var root = _dupRoot;
+        var root = _scanRoot;
         var progress = new Progress<string>(text => { if (!token.IsCancellationRequested) StatusText.Text = text; });
         var result = await Task.Run(() => DuplicateFinder.Find(root, progress, token), token);
         _dupGroups = result.Groups;
@@ -825,7 +870,7 @@ public sealed partial class FolderView : UserControl
             {
                 var file = group.Files[i];
                 var dir = file.DirectoryName ?? "";
-                var location = Path.GetRelativePath(_dupRoot, dir);
+                var location = Path.GetRelativePath(_scanRoot, dir);
                 items.Add(new FileItem
                 {
                     Name = file.Name,
@@ -846,7 +891,7 @@ public sealed partial class FolderView : UserControl
     private const string TrashLabel = "ごみ箱へ";
 
     /// <summary>不要なコピー（ごみ箱へ）を選んでおく。Delete で送れて、Ctrl+Z で戻せる。残す側は選ばない。</summary>
-    private void SelectDuplicateExtras()
+    private void SelectTidyCandidates()
     {
         ActiveList.SelectedItems.Clear();
         foreach (var item in _items.Where(i => i.TypeName == TrashLabel)) ActiveList.SelectedItems.Add(item);
@@ -854,15 +899,23 @@ public sealed partial class FolderView : UserControl
     }
 
     /// <summary>削除のあと、無くなったファイルを一覧から外す。1 つだけ残った組は重複ではないので外し、残す側が消えていたら先頭を残す側にする。</summary>
-    private void PruneDuplicates()
+    private void PruneTidyResult()
     {
-        _dupGroups = _dupGroups
-            .Select(g => g with { Files = g.Files.Where(f => File.Exists(f.FullName)).ToList() })
-            .Where(g => g.Files.Count > 1)
-            .ToList();
-        _allItems = BuildDuplicateItems();
+        if (CurrentPath == EmptyFoldersPath)
+        {
+            _emptyFolders = _emptyFolders.Where(d => Directory.Exists(d.FullName)).ToList();
+            _allItems = BuildEmptyItems();
+        }
+        else
+        {
+            _dupGroups = _dupGroups
+                .Select(g => g with { Files = g.Files.Where(f => File.Exists(f.FullName)).ToList() })
+                .Where(g => g.Files.Count > 1)
+                .ToList();
+            _allItems = BuildDuplicateItems();
+        }
         SetItems(Sort(Filter(_allItems)));
-        SelectDuplicateExtras();
+        SelectTidyCandidates();
         UpdateEmptyText();
         UpdateStatus();
     }
@@ -943,6 +996,7 @@ public sealed partial class FolderView : UserControl
         ? "PC"
         : CurrentPath == HistoryPath ? "履歴"
         : CurrentPath == DuplicatesPath ? "重複ファイル"
+        : CurrentPath == EmptyFoldersPath ? "空フォルダー"
         : ShellNamespace.IsShellPath(CurrentPath) ? _shellTitle
         : IsRoot(CurrentPath) ? CurrentPath.TrimEnd('\\') : Path.GetFileName(CurrentPath);
 
@@ -1062,19 +1116,20 @@ public sealed partial class FolderView : UserControl
     {
         BackButton.IsEnabled = _back.Count > 0;
         ForwardButton.IsEnabled = _forward.Count > 0;
-        UpButton.IsEnabled = !IsVirtual(CurrentPath) || CurrentPath == DuplicatesPath;
+        UpButton.IsEnabled = !IsVirtual(CurrentPath) || IsTidyResult(CurrentPath);
         NewFolderButton.IsEnabled = !IsVirtual(CurrentPath);
-        DuplicateButton.IsEnabled = CurrentPath is not (ComputerPath or HistoryPath) && !ShellNamespace.IsShellPath(CurrentPath);
+        TidyButton.IsEnabled = CurrentPath is not (ComputerPath or HistoryPath) && !ShellNamespace.IsShellPath(CurrentPath);
         UpdateFavoriteButton();
         ModifiedHeaderText.Text = CurrentPath == HistoryPath ? "開いた日時" : "更新日時";
-        TypeHeaderText.Text = CurrentPath == DuplicatesPath ? "整理案" : "種類";
+        TypeHeaderText.Text = IsTidyResult(CurrentPath) ? "整理案" : "種類";
 
-        if (CurrentPath == DuplicatesPath)
+        if (IsTidyResult(CurrentPath))
         {
-            // 探したフォルダー › 重複ファイル
-            var rootName = IsRoot(_dupRoot) ? _dupRoot.TrimEnd('\\') : Path.GetFileName(_dupRoot);
-            SetCrumbs(new List<Crumb> { new(rootName, _dupRoot), new("重複ファイル", DuplicatesPath) });
-            TitleChanged?.Invoke(this, "重複ファイル");
+            // 探したフォルダー › 重複ファイル／空フォルダー
+            var rootName = IsRoot(_scanRoot) ? _scanRoot.TrimEnd('\\') : Path.GetFileName(_scanRoot);
+            var title = CurrentPath == DuplicatesPath ? "重複ファイル" : "空フォルダー";
+            SetCrumbs(new List<Crumb> { new(rootName, _scanRoot), new(title, CurrentPath) });
+            TitleChanged?.Invoke(this, title);
             return;
         }
 
@@ -1125,7 +1180,14 @@ public sealed partial class FolderView : UserControl
             var size = ActiveList.SelectedItems.OfType<FileItem>().Where(i => i.Kind == FileItemKind.File).Sum(i => i.Size ?? 0);
             if (size > 0) text += $"  {FormatBytes(size)}";
         }
-        if (CurrentPath == DuplicatesPath)
+        if (CurrentPath == EmptyFoldersPath)
+        {
+            text = _items.Count == 0
+                ? "空のフォルダーはありません"
+                : $"空のフォルダー {_items.Count:N0} 個" + (selected > 0 ? $"    {selected:N0} 個を選択中" : "") + "    Delete でごみ箱へ（Ctrl+Z で戻せます）";
+            if (_dupSkipped > 0) text += $"    プロジェクト等のフォルダー {_dupSkipped:N0} 個は対象外";
+        }
+        else if (CurrentPath == DuplicatesPath)
         {
             var groups = _dupGroups.Count;
             var extras = _items.Count(i => i.TypeName == TrashLabel);
@@ -1247,7 +1309,7 @@ public sealed partial class FolderView : UserControl
             BreadcrumbPanel.Children.Add(name);
 
             // シェルの場所（スマホなど）は子を列挙できないので、「PC」だけに「>」を付ける
-            if (ShellNamespace.IsShellPath(crumb.Path) || crumb.Path is HistoryPath or DuplicatesPath) continue;
+            if (ShellNamespace.IsShellPath(crumb.Path) || crumb.Path is HistoryPath or DuplicatesPath or EmptyFoldersPath) continue;
             var chevron = new Button
             {
                 Content = new FontIcon { Glyph = "", FontSize = 10 },
@@ -1440,7 +1502,7 @@ public sealed partial class FolderView : UserControl
             StatusText.Text = $"削除できません: {ex.Message}";
         }
         await RefreshInPlaceAsync();
-        if (CurrentPath == DuplicatesPath) PruneDuplicates(); // 重複の一覧は、消えたファイルを外す
+        if (IsTidyResult(CurrentPath)) PruneTidyResult(); // 整頓の結果の一覧は、消えたものを外す
     }
 
     private bool InvokeOnSelection(string verb, bool allowDrives = false)
@@ -1997,7 +2059,7 @@ public sealed partial class FolderView : UserControl
                 ShowHistoryMenu(null, root, position);
                 return;
             }
-            if (CurrentPath == DuplicatesPath) return; // 重複の一覧に背景メニューは無い
+            if (IsTidyResult(CurrentPath)) return; // 整頓の結果の一覧に背景メニューは無い
             ShellContextMenu.ShowForBackground(hwnd,
                 CurrentPath == ComputerPath ? ShellContextMenu.ComputerFolder : CurrentPath,
                 screen.X, screen.Y, extended);

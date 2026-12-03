@@ -57,7 +57,9 @@ dotnet build D:\tools\seiton\Seiton -nologo -v q
   - 履歴は仮の場所 `FolderView.HistoryPath`（`"seiton:history"`）。`IsVirtual` が PC と履歴を束ねる（新規作成・貼り付け・監視・検索・上へ・ドロップを無効にする判定）。`NormalizePath` は `Path.GetFullPath` が `:` で例外になるため履歴をそのまま通す。
   - 通常のフォルダーの読み込みに成功するたびに `FolderHistory.Record`（同じフォルダーは先頭へ、200 件まで）。一覧は `BuildHistoryItems`（今は無いフォルダーは出さない。記録は残す）。開いた日時は「更新日時」の列（見出しは「開いた日時」に差し替え）、親フォルダー名は `Location`。列見出しで並べ替えるまでは新しい順（`_historySorted`）。
   - お気に入りの追加・解除は、2 段目のツールバーの星ボタンと Ctrl+D（`ToggleFavorite`）。ツリーのお気に入り・履歴の右クリックはシェルのメニューではなく自前（`ShowHomeNodeMenu`: 開く・上へ/下へ・外す）。履歴の一覧の右クリックも自前（`ShowHistoryMenu`）。
-- 重複ファイルの検出（整頓機能の最初の一歩）: 2 段目のツールバーの「重複を探す」で、表示中のフォルダー（サブフォルダー込み）を `Services\DuplicateFinder`（サイズ → 先頭 64KB のハッシュ → 全体の SHA-256）で調べ、仮の場所 `FolderView.DuplicatesPath`（`"seiton:duplicates"`、探したフォルダーは `_dupRoot`）に組ごとに並べる。「種類」の列は「整理案」（残す／ごみ箱へ）になり、不要なコピーを自動で選択する。Delete（ごみ箱・Ctrl+Z で戻せる）で送ると `PruneDuplicates` が一覧から外す。F5 で探し直し。上へ＝探したフォルダーへ戻る。
+- 重複ファイルの検出（整頓機能の最初の一歩）: 2 段目のツールバーの「整頓」ドロップダウン（`TidyButton`）の「重複ファイルを探す」で、表示中のフォルダー（サブフォルダー込み）を `Services\DuplicateFinder`（サイズ → 先頭 64KB のハッシュ → 全体の SHA-256）で調べ、仮の場所 `FolderView.DuplicatesPath`（`"seiton:duplicates"`）に組ごとに並べる。「種類」の列は「整理案」（残す／ごみ箱へ）になり、不要なコピーを自動で選択する。Delete（ごみ箱・Ctrl+Z で戻せる）で送ると `PruneTidyResult` が一覧から外す。F5 で探し直し。上へ＝探したフォルダー（`_scanRoot`）へ戻る。
+  - 空フォルダーの検出も同じ「整頓」メニュー（「空フォルダーを探す」）。`Services\EmptyFolderFinder` が、ファイルが 1 つも無いフォルダー（空フォルダーだけの入れ子も含む）を探し、入れ子は一番上の 1 つだけを `EmptyFoldersPath`（`"seiton:empty"`）に出す。`desktop.ini`・`Thumbs.db`・`.DS_Store` だけなら空扱い。隠し・システム・リパース ポイント・まとまったフォルダー（`DuplicateFinder.IsBundle`）・読めないフォルダーは「空ではない」とみなして触らない。探したフォルダー自身は出さない。
+  - 重複・空フォルダーの結果の画面は `IsTidyResult(path)` で共通に扱う（`SelectTidyCandidates` で候補を自動選択、`StartTidyScan` で探索、`PruneTidyResult` で削除後の掃除）。どちらも仮の場所なので `IsVirtual` 扱い。
   - 残す側の優先順位は `KeepOrder`（「(1)」「- コピー」付きの名前でない → 浅い場所 → 短いパス → 古い）。対象外は 0 バイト、隠し・システム、リパース ポイント、プロジェクト等のまとまったフォルダー（`.git`・`node_modules`・`package.json`・`*.sln` などを含む。探したフォルダー自身は対象）。
   - 勝手には消さない（選択を Delete したときだけ。確認ダイアログは無いが、ごみ箱経由で元に戻せる）。
 - `StartWatching` は通常のフォルダーのみ。シェルの場所（`::` で始まるパス）は監視・検索・新規フォルダー・テキスト プレビューを無効にしている。

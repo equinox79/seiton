@@ -94,7 +94,7 @@ internal static class DuplicateFinder
         f.FullName.Length,
         f.CreationTimeUtc < f.LastWriteTimeUtc ? f.CreationTimeUtc : f.LastWriteTimeUtc);
 
-    private static bool IsBundle(DirectoryInfo dir)
+    internal static bool IsBundle(DirectoryInfo dir)
     {
         try
         {

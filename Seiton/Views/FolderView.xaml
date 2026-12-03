@@ -267,13 +267,19 @@
                 <ToggleButton x:Name="FavoriteToggle" Width="36" Height="32" Padding="0" Background="Transparent" BorderThickness="0" Click="FavoriteToggle_Click" ToolTipService.ToolTip="お気に入りに追加 (Ctrl+D)">
                     <FontIcon x:Name="FavoriteIcon" Glyph="&#xE734;" FontSize="14" />
                 </ToggleButton>
-                <!-- 表示中のフォルダー（サブフォルダー込み）から、中身が同じファイルを探して一覧にする -->
-                <Button x:Name="DuplicateButton" Click="FindDuplicates_Click" Height="32" Padding="8,0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="このフォルダーの重複ファイルを探す">
+                <!-- 整頓：表示中のフォルダー（サブフォルダー込み）から、片付けられるものを探して一覧にする -->
+                <DropDownButton x:Name="TidyButton" Height="32" Padding="8,0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="このフォルダーの重複ファイル・空フォルダーを探す">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <FontIcon Glyph="&#xE721;" FontSize="14" />
-                        <TextBlock Text="重複を探す" FontSize="12" VerticalAlignment="Center" />
+                        <TextBlock Text="整頓" FontSize="12" VerticalAlignment="Center" />
                     </StackPanel>
-                </Button>
+                    <DropDownButton.Flyout>
+                        <MenuFlyout Placement="Bottom">
+                            <MenuFlyoutItem Text="重複ファイルを探す" Click="FindDuplicates_Click" />
+                            <MenuFlyoutItem Text="空フォルダーを探す" Click="FindEmptyFolders_Click" />
+                        </MenuFlyout>
+                    </DropDownButton.Flyout>
+                </DropDownButton>
                 <ToggleButton x:Name="PreviewToggle" Width="36" Height="32" Padding="0" Background="Transparent" BorderThickness="0" Click="PreviewToggle_Click" ToolTipService.ToolTip="プレビュー ウィンドウ (Alt+P)">
                     <FontIcon Glyph="&#xE8A1;" FontSize="14" />
                 </ToggleButton>
