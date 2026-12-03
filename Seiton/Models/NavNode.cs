@@ -11,6 +11,8 @@ public enum NavNodeKind
     Computer,    // PC
     Drive,
     Folder,
+    Favorite,    // お気に入り（ルートに並べる）
+    History,     // 履歴（最近開いたフォルダーの一覧。FolderView.HistoryPath）
 }
 
 /// <summary>ナビゲーションペインのツリーの 1 ノード。子は展開したときに初めて読み込む。</summary>
@@ -85,6 +87,7 @@ public sealed class NavNode : INotifyPropertyChanged
 
     public string Glyph => Kind switch
     {
+        NavNodeKind.History => "",
         NavNodeKind.Computer => "",
         NavNodeKind.Drive => "",
         _ => "",

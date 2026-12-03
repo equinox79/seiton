@@ -39,12 +39,44 @@ public sealed partial class FolderView
             var node = new NavNode { Name = name, Path = path, Kind = NavNodeKind.QuickAccess };
             _navRoots.Add(node);
             _ = CheckHasChildrenAsync(node);
+
+            // 「ホーム」の次に履歴（最近開いたフォルダーの一覧）を置く
+            if (_navRoots.Count == 1)
+            {
+                _navRoots.Add(new NavNode { Name = "履歴", Path = HistoryPath, Kind = NavNodeKind.History, HasUnrealizedChildren = false });
+            }
         }
         _computerNode = new NavNode { Name = "PC", Path = ComputerPath, Kind = NavNodeKind.Computer };
         _navRoots.Add(_computerNode);
+        RebuildFavoriteNodes();
         NavTree.ItemsSource = _navRoots;
 
+        Favorites.Changed += OnFavoritesChanged;
         foreach (var node in _navRoots) LoadNodeIcon(node);
+        _ = SyncTreeAsync(CurrentPath);
+    }
+
+    private void OnFavoritesChanged()
+    {
+        RebuildFavoriteNodes();
+        UpdateFavoriteButton();
+    }
+
+    /// <summary>お気に入りのノードを、設定の並びどおりに PC の手前へ並べ直す。</summary>
+    private void RebuildFavoriteNodes()
+    {
+        foreach (var old in _navRoots.Where(n => n.Kind == NavNodeKind.Favorite).ToList()) _navRoots.Remove(old);
+
+        var at = _computerNode is null ? _navRoots.Count : _navRoots.IndexOf(_computerNode);
+        foreach (var path in Favorites.Paths)
+        {
+            var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+            var node = new NavNode { Name = name.Length > 0 ? name : path, Path = path, Kind = NavNodeKind.Favorite };
+            _navRoots.Insert(at++, node);
+            _ = CheckHasChildrenAsync(node);
+            LoadNodeIcon(node);
+        }
+        // 表示中のフォルダーがお気に入りなら、ツリーの選択をそちらへ寄せる
         _ = SyncTreeAsync(CurrentPath);
     }
 
@@ -190,7 +222,7 @@ public sealed partial class FolderView
 
     private async void LoadNodeIcon(NavNode node)
     {
-        if (node.IconRequested) return;
+        if (node.IconRequested || node.Kind == NavNodeKind.History) return; // 履歴は専用のフォントアイコン
         node.IconRequested = true;
 
         var scale = XamlRoot?.RasterizationScale ?? 1.0;
@@ -221,7 +253,7 @@ public sealed partial class FolderView
         if (!_navTreeBuilt || _computerNode is null) return;
         var version = ++_treeSyncVersion;
 
-        NavNode? target = _navRoots.FirstOrDefault(n => n.Kind == NavNodeKind.QuickAccess && SamePath(n.Path, path));
+        NavNode? target = _navRoots.FirstOrDefault(n => n.Kind is NavNodeKind.QuickAccess or NavNodeKind.History or NavNodeKind.Favorite && SamePath(n.Path, path));
         if (target is null && path == ComputerPath) target = _computerNode;
 
         if (target is null)
@@ -355,6 +387,13 @@ public sealed partial class FolderView
         }
         if (container?.DataContext is not NavNode node) return;
 
+        // 履歴とお気に入りはアプリ自前のメニュー（シェルのメニューにはお気に入りの項目が無いため）
+        if (node.Kind is NavNodeKind.History or NavNodeKind.Favorite)
+        {
+            ShowHomeNodeMenu(node, root, position);
+            return;
+        }
+
         var screen = ToScreen(Hwnd, position, XamlRoot!.RasterizationScale);
         var extended = IsKeyDown(VirtualKey.Shift);
         var path = node.Kind == NavNodeKind.Computer ? ShellContextMenu.ComputerFolder : node.Path;
@@ -379,6 +418,40 @@ public sealed partial class FolderView
             }
             return false;
         });
+    }
+
+    private void ShowHomeNodeMenu(NavNode node, UIElement root, Point position)
+    {
+        var menu = new MenuFlyout();
+        if (node.Kind == NavNodeKind.History)
+        {
+            var clear = new MenuFlyoutItem { Text = "履歴をすべて消す", IsEnabled = FolderHistory.Entries.Count > 0 };
+            clear.Click += (_, _) =>
+            {
+                FolderHistory.Clear();
+                if (CurrentPath == HistoryPath) _ = LoadAsync(); // 履歴を表示中なら一覧も空にする
+            };
+            menu.Items.Add(clear);
+        }
+        else
+        {
+            var open = new MenuFlyoutItem { Text = "開く" };
+            open.Click += (_, _) => Navigate(node.Path);
+            var remove = new MenuFlyoutItem { Text = "お気に入りから外す" };
+            remove.Click += (_, _) => Favorites.Remove(node.Path);
+            var index = _navRoots.Where(n => n.Kind == NavNodeKind.Favorite).ToList().IndexOf(node);
+            var up = new MenuFlyoutItem { Text = "上へ", IsEnabled = index > 0 };
+            up.Click += (_, _) => Favorites.Move(node.Path, -1);
+            var down = new MenuFlyoutItem { Text = "下へ", IsEnabled = index >= 0 && index < Favorites.Paths.Count - 1 };
+            down.Click += (_, _) => Favorites.Move(node.Path, +1);
+            menu.Items.Add(open);
+            menu.Items.Add(new MenuFlyoutSeparator());
+            menu.Items.Add(up);
+            menu.Items.Add(down);
+            menu.Items.Add(new MenuFlyoutSeparator());
+            menu.Items.Add(remove);
+        }
+        menu.ShowAt((FrameworkElement)root, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = position });
     }
 
     /// <summary>ツリーから名前の変更：親フォルダーを開いて一覧の中で編集する。</summary>
@@ -421,7 +494,7 @@ public sealed partial class FolderView
             .OfType<TreeViewItem>()
             .Select(c => c.DataContext as NavNode)
             .FirstOrDefault(n => n is not null);
-        if (node is null || node.Kind == NavNodeKind.Computer) return null;
+        if (node is null || node.Kind is NavNodeKind.Computer or NavNodeKind.History) return null;
         return (node.Path, node.Name);
     }
 }

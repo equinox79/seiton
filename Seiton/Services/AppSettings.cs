@@ -21,6 +21,12 @@ internal sealed class AppSettings
     /// <summary>詳細表示で出す列（名前は常に出す）。null なら既定の列。</summary>
     public List<string>? VisibleColumns { get; set; }
 
+    /// <summary>お気に入りのフォルダー（並び順どおり）。</summary>
+    public List<string> Favorites { get; set; } = new();
+
+    /// <summary>最近開いたフォルダー（新しい順）。</summary>
+    public List<HistoryEntry> History { get; set; } = new();
+
     public int? WindowX { get; set; }
     public int? WindowY { get; set; }
     public int? WindowWidth { get; set; }

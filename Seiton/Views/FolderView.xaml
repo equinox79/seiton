@@ -121,6 +121,7 @@
         <KeyboardAccelerator Key="L" Modifiers="Control" Invoked="FocusAddress_Invoked" />
         <KeyboardAccelerator Key="D" Modifiers="Menu" Invoked="FocusAddress_Invoked" />
         <KeyboardAccelerator Key="F4" Invoked="FocusAddress_Invoked" />
+        <KeyboardAccelerator Key="D" Modifiers="Control" Invoked="Favorite_Invoked" />
         <KeyboardAccelerator Key="I" Modifiers="Control,Shift" Invoked="InvertSelection_Invoked" />
         <KeyboardAccelerator Key="N" Modifiers="Control,Shift" Invoked="NewFolder_Invoked" />
         <KeyboardAccelerator Key="V" Modifiers="Control" Invoked="Paste_Invoked" />
@@ -262,6 +263,10 @@
                         </MenuFlyout>
                     </DropDownButton.Flyout>
                 </DropDownButton>
+                <!-- 表示中のフォルダーをお気に入りに追加／解除（ツリーの「お気に入り」に並ぶ） -->
+                <ToggleButton x:Name="FavoriteToggle" Width="36" Height="32" Padding="0" Background="Transparent" BorderThickness="0" Click="FavoriteToggle_Click" ToolTipService.ToolTip="お気に入りに追加 (Ctrl+D)">
+                    <FontIcon x:Name="FavoriteIcon" Glyph="&#xE734;" FontSize="14" />
+                </ToggleButton>
                 <ToggleButton x:Name="PreviewToggle" Width="36" Height="32" Padding="0" Background="Transparent" BorderThickness="0" Click="PreviewToggle_Click" ToolTipService.ToolTip="プレビュー ウィンドウ (Alt+P)">
                     <FontIcon Glyph="&#xE8A1;" FontSize="14" />
                 </ToggleButton>
@@ -383,7 +388,7 @@
                     <Grid Grid.Column="1">
                         <Button Tag="Modified" Click="SortHeader_Click" Style="{StaticResource HeaderButtonStyle}" Margin="4,0,0,0">
                             <StackPanel Orientation="Horizontal" Spacing="6">
-                                <TextBlock Text="更新日時" />
+                                <TextBlock x:Name="ModifiedHeaderText" Text="更新日時" />
                                 <FontIcon x:Name="SortIconModified" FontSize="10" Glyph="&#xE70E;" Visibility="Collapsed" />
                             </StackPanel>
                         </Button>

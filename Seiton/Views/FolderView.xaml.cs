@@ -28,6 +28,12 @@ public sealed partial class FolderView : UserControl
     /// <summary>「PC」（ドライブ一覧）を表す特別なパス。</summary>
     public const string ComputerPath = "";
 
+    /// <summary>「履歴」（最近開いたフォルダーの一覧）。実在のフォルダーではなく、ここだけの仮の場所。</summary>
+    public const string HistoryPath = "seiton:history";
+
+    /// <summary>フォルダーではない場所（PC・履歴）。新規作成・貼り付け・監視などはできない。</summary>
+    private static bool IsVirtual(string path) => path == ComputerPath || path == HistoryPath;
+
     private readonly Stack<string> _back = new();
     private readonly Stack<string> _forward = new();
     private CancellationTokenSource? _loadCts;
@@ -142,9 +148,13 @@ public sealed partial class FolderView : UserControl
     private List<FileItem> Sort(IEnumerable<FileItem> items)
     {
         var list = items.ToList();
+        // 履歴は、列見出しで並べ替えるまで「開いた日時」の新しい順（読み込んだ順）のまま
+        if (CurrentPath == HistoryPath && !_historySorted) return list;
         list.Sort(CompareItems);
         return list;
     }
+
+    private bool _historySorted; // 履歴を列見出しで並べ替えた（履歴へ移動するたびに戻す）
 
     private int CompareItems(FileItem a, FileItem b)
     {
@@ -176,6 +186,7 @@ public sealed partial class FolderView : UserControl
     {
         _sortColumn = column;
         _sortDescending = descending;
+        _historySorted = true;
 
         UpdateSortIcons();
         ApplyDiff(_items, Sort(_items));
@@ -464,6 +475,7 @@ public sealed partial class FolderView : UserControl
     {
         ExtensionsVisibilityChanged -= OnExtensionsVisibilityChanged;
         ColumnLayout.Changed -= ApplyColumnLayout;
+        Favorites.Changed -= OnFavoritesChanged;
         _loadCts?.Cancel();
         _thumbnailCts.Cancel();
         _refreshTimer.Stop();
@@ -475,7 +487,7 @@ public sealed partial class FolderView : UserControl
     private void StartWatching(string path)
     {
         StopWatching();
-        if (path == ComputerPath || ShellNamespace.IsShellPath(path)) return;
+        if (IsVirtual(path) || ShellNamespace.IsShellPath(path)) return;
 
         try
         {
@@ -516,7 +528,7 @@ public sealed partial class FolderView : UserControl
     private async Task RefreshInPlaceAsync()
     {
         var path = CurrentPath;
-        if (path == ComputerPath || ShellNamespace.IsShellPath(path)) return;
+        if (IsVirtual(path) || ShellNamespace.IsShellPath(path)) return;
 
         List<FileItem> fresh;
         try
@@ -548,7 +560,9 @@ public sealed partial class FolderView : UserControl
 
     private void UpdateEmptyText()
     {
-        EmptyText.Text = _filter.Length > 0 ? "検索条件に一致する項目はありません。" : "このフォルダーは空です。";
+        EmptyText.Text = _filter.Length > 0 ? "検索条件に一致する項目はありません。"
+            : CurrentPath == HistoryPath ? "履歴はまだありません。開いたフォルダーが新しい順に並びます（200 件まで）。"
+            : "このフォルダーは空です。";
         EmptyText.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -607,6 +621,7 @@ public sealed partial class FolderView : UserControl
         }
         _hasNavigated = true;
         CurrentPath = path;
+        _historySorted = false;
         ResetSearch();
         _ = LoadAsync();
     }
@@ -627,7 +642,7 @@ public sealed partial class FolderView : UserControl
 
     private void GoUp()
     {
-        if (CurrentPath == ComputerPath) return;
+        if (IsVirtual(CurrentPath)) return;
         if (ShellNamespace.IsShellPath(CurrentPath))
         {
             Navigate(_shellParent ?? ComputerPath);
@@ -642,7 +657,7 @@ public sealed partial class FolderView : UserControl
     private static string NormalizePath(string path)
     {
         if (string.IsNullOrWhiteSpace(path)) return ComputerPath;
-        if (ShellNamespace.IsShellPath(path)) return path; // スマホ等の解析名はそのまま
+        if (ShellNamespace.IsShellPath(path) || path == HistoryPath) return path; // スマホ等の解析名・履歴はそのまま
         var full = Path.GetFullPath(path);
         return IsRoot(full) ? Path.GetPathRoot(full)! : full.TrimEnd('\\');
     }
@@ -673,6 +688,10 @@ public sealed partial class FolderView : UserControl
             {
                 items = await LoadComputerItemsAsync(cts.Token);
             }
+            else if (path == HistoryPath)
+            {
+                items = await Task.Run(BuildHistoryItems, cts.Token);
+            }
             else if (ShellNamespace.IsShellPath(path))
             {
                 items = await LoadShellItemsAsync(path, cts.Token);
@@ -686,6 +705,7 @@ public sealed partial class FolderView : UserControl
             _allItems = items;
             SetItems(Sort(Filter(items)));
             StartWatching(path);
+            if (!IsVirtual(path) && !ShellNamespace.IsShellPath(path)) FolderHistory.Record(path); // 履歴に残す
             UpdateEmptyText();
             UpdateStatus();
             if (_pendingRename is string rename)
@@ -756,6 +776,31 @@ public sealed partial class FolderView : UserControl
     private static async Task<List<FileItem>> LoadShellItemsAsync(string path, CancellationToken token) =>
         (await ShellNamespace.EnumerateAsync(path, foldersOnly: false, token)).Select(e => ToShellItem(e)).ToList();
 
+    /// <summary>
+    /// 履歴の一覧。開いた日時を「更新日時」の列に、親のフォルダーを名前の横に出す。
+    /// 今は無いフォルダーは出さない（記録は残す）。
+    /// </summary>
+    private static List<FileItem> BuildHistoryItems()
+    {
+        var items = new List<FileItem>();
+        foreach (var entry in FolderHistory.Entries.ToList())
+        {
+            if (!Directory.Exists(entry.Path)) continue;
+            var name = Path.GetFileName(entry.Path.TrimEnd('\\'));
+            var parent = Path.GetDirectoryName(entry.Path.TrimEnd('\\')) ?? "";
+            items.Add(new FileItem
+            {
+                Name = name.Length > 0 ? name : entry.Path.TrimEnd('\\'),
+                FullPath = entry.Path,
+                Kind = FileItemKind.Folder,
+                Modified = entry.Visited,
+                TypeName = "ファイル フォルダー",
+                Location = parent.Length > 0 ? Path.GetFileName(parent) is { Length: > 0 } p ? p : parent : "",
+            });
+        }
+        return items; // 新しい順に並んでいる
+    }
+
     /// <summary>「PC」の中身：ドライブに加えて、スマホやネットワークの場所など。</summary>
     private static async Task<List<FileItem>> LoadComputerItemsAsync(CancellationToken token)
     {
@@ -805,6 +850,7 @@ public sealed partial class FolderView : UserControl
 
     private string FolderTitle => CurrentPath == ComputerPath
         ? "PC"
+        : CurrentPath == HistoryPath ? "履歴"
         : ShellNamespace.IsShellPath(CurrentPath) ? _shellTitle
         : IsRoot(CurrentPath) ? CurrentPath.TrimEnd('\\') : Path.GetFileName(CurrentPath);
 
@@ -831,7 +877,7 @@ public sealed partial class FolderView : UserControl
     private void SearchBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
         var term = args.QueryText.Trim();
-        if (term.Length == 0 || CurrentPath == ComputerPath || ShellNamespace.IsShellPath(CurrentPath)) return;
+        if (term.Length == 0 || IsVirtual(CurrentPath) || ShellNamespace.IsShellPath(CurrentPath)) return;
         _ = SearchSubfoldersAsync(term);
     }
 
@@ -924,8 +970,17 @@ public sealed partial class FolderView : UserControl
     {
         BackButton.IsEnabled = _back.Count > 0;
         ForwardButton.IsEnabled = _forward.Count > 0;
-        UpButton.IsEnabled = CurrentPath != ComputerPath;
-        NewFolderButton.IsEnabled = CurrentPath != ComputerPath;
+        UpButton.IsEnabled = !IsVirtual(CurrentPath);
+        NewFolderButton.IsEnabled = !IsVirtual(CurrentPath);
+        UpdateFavoriteButton();
+        ModifiedHeaderText.Text = CurrentPath == HistoryPath ? "開いた日時" : "更新日時";
+
+        if (CurrentPath == HistoryPath)
+        {
+            SetCrumbs(new List<Crumb> { new("履歴", HistoryPath) });
+            TitleChanged?.Invoke(this, "履歴");
+            return;
+        }
 
         if (ShellNamespace.IsShellPath(CurrentPath))
         {
@@ -1006,7 +1061,7 @@ public sealed partial class FolderView : UserControl
 
     private void BeginEditAddress()
     {
-        AddressBox.Text = CurrentPath == ComputerPath ? "PC" : CurrentPath;
+        AddressBox.Text = CurrentPath == ComputerPath ? "PC" : CurrentPath == HistoryPath ? "履歴" : CurrentPath;
         BreadcrumbHost.Visibility = Visibility.Collapsed;
         AddressBox.Visibility = Visibility.Visible;
         AddressBox.Focus(FocusState.Programmatic);
@@ -1027,6 +1082,10 @@ public sealed partial class FolderView : UserControl
         if (input.Length == 0 || input.Equals("PC", StringComparison.OrdinalIgnoreCase))
         {
             Navigate(ComputerPath);
+        }
+        else if (input == "履歴")
+        {
+            Navigate(HistoryPath);
         }
         else if (ShellNamespace.IsShellPath(input) || Directory.Exists(input))
         {
@@ -1074,7 +1133,7 @@ public sealed partial class FolderView : UserControl
             BreadcrumbPanel.Children.Add(name);
 
             // シェルの場所（スマホなど）は子を列挙できないので、「PC」だけに「>」を付ける
-            if (ShellNamespace.IsShellPath(crumb.Path)) continue;
+            if (ShellNamespace.IsShellPath(crumb.Path) || crumb.Path == HistoryPath) continue;
             var chevron = new Button
             {
                 Content = new FontIcon { Glyph = "", FontSize = 10 },
@@ -1278,7 +1337,7 @@ public sealed partial class FolderView : UserControl
 
     private async Task PasteAsync()
     {
-        if (CurrentPath == ComputerPath) return;
+        if (IsVirtual(CurrentPath)) return;
         var clip = FileOperations.ReadClipboardFiles(Hwnd);
         if (clip is null) return;
 
@@ -1312,7 +1371,7 @@ public sealed partial class FolderView : UserControl
     /// <summary>新規作成（folder / txt / md）。作ったらそのまま名前の変更に入る。</summary>
     private async Task NewItemAsync(string kind)
     {
-        if (CurrentPath == ComputerPath || ShellNamespace.IsShellPath(CurrentPath)) return;
+        if (IsVirtual(CurrentPath) || ShellNamespace.IsShellPath(CurrentPath)) return;
 
         var (baseName, extension, what) = kind switch
         {
@@ -1598,7 +1657,7 @@ public sealed partial class FolderView : UserControl
         {
             return (item.FullPath, item.Name);
         }
-        if (CurrentPath == ComputerPath) return null;
+        if (IsVirtual(CurrentPath)) return null;
         return (CurrentPath, IsRoot(CurrentPath) ? CurrentPath.TrimEnd('\\') : Path.GetFileName(CurrentPath));
     }
 
@@ -1714,6 +1773,78 @@ public sealed partial class FolderView : UserControl
 
     // ---- 右クリックメニュー ----
 
+    /// <summary>履歴の右クリック：開く・お気に入りに追加・履歴から外す・すべて消す（項目が無ければ「すべて消す」だけ）。</summary>
+    private void ShowHistoryMenu(List<FileItem>? selection, UIElement root, Point position)
+    {
+        var menu = new MenuFlyout();
+        if (selection is { Count: > 0 })
+        {
+            if (selection.Count == 1)
+            {
+                var item = selection[0];
+                var open = new MenuFlyoutItem { Text = "開く" };
+                open.Click += (_, _) => Navigate(item.FullPath);
+                var favorite = new MenuFlyoutItem
+                {
+                    Text = Favorites.Contains(item.FullPath) ? "お気に入りから外す" : "お気に入りに追加",
+                };
+                favorite.Click += (_, _) =>
+                {
+                    if (Favorites.Contains(item.FullPath)) Favorites.Remove(item.FullPath);
+                    else Favorites.Add(item.FullPath);
+                };
+                menu.Items.Add(open);
+                menu.Items.Add(favorite);
+                menu.Items.Add(new MenuFlyoutSeparator());
+            }
+            var remove = new MenuFlyoutItem { Text = "履歴から外す" };
+            remove.Click += (_, _) =>
+            {
+                foreach (var i in selection) FolderHistory.Remove(i.FullPath);
+                _ = LoadAsync();
+            };
+            menu.Items.Add(remove);
+        }
+        var clear = new MenuFlyoutItem { Text = "履歴をすべて消す", IsEnabled = FolderHistory.Entries.Count > 0 };
+        clear.Click += (_, _) =>
+        {
+            FolderHistory.Clear();
+            _ = LoadAsync();
+        };
+        menu.Items.Add(clear);
+        menu.ShowAt((FrameworkElement)root, new FlyoutShowOptions { Position = position });
+    }
+
+    // ---- お気に入り ----
+
+    /// <summary>お気に入りにできるのは実在の通常フォルダーだけ（PC・履歴・スマホなどは不可）。</summary>
+    private bool CanFavorite => !IsVirtual(CurrentPath) && !ShellNamespace.IsShellPath(CurrentPath);
+
+    private void UpdateFavoriteButton()
+    {
+        var on = CanFavorite && Favorites.Contains(CurrentPath);
+        FavoriteToggle.IsEnabled = CanFavorite;
+        FavoriteToggle.IsChecked = on;
+        FavoriteIcon.Glyph = on ? "" : "";
+        ToolTipService.SetToolTip(FavoriteToggle, on ? "お気に入りから外す (Ctrl+D)" : "お気に入りに追加 (Ctrl+D)");
+    }
+
+    private void ToggleFavorite()
+    {
+        if (!CanFavorite) return;
+        if (Favorites.Contains(CurrentPath)) Favorites.Remove(CurrentPath);
+        else Favorites.Add(CurrentPath);
+        // Changed で全タブのツリーとボタンが更新される
+    }
+
+    private void FavoriteToggle_Click(object sender, RoutedEventArgs e) => ToggleFavorite();
+
+    private void Favorite_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a)
+    {
+        ToggleFavorite();
+        a.Handled = true;
+    }
+
     private void FileList_ContextRequested(UIElement sender, ContextRequestedEventArgs args)
     {
         args.Handled = true;
@@ -1746,6 +1877,11 @@ public sealed partial class FolderView : UserControl
         {
             // 空白部分：選択を外して背景メニュー
             ActiveList.SelectedItems.Clear();
+            if (CurrentPath == HistoryPath)
+            {
+                ShowHistoryMenu(null, root, position);
+                return;
+            }
             ShellContextMenu.ShowForBackground(hwnd,
                 CurrentPath == ComputerPath ? ShellContextMenu.ComputerFolder : CurrentPath,
                 screen.X, screen.Y, extended);
@@ -1760,6 +1896,11 @@ public sealed partial class FolderView : UserControl
         }
 
         var selection = ActiveList.SelectedItems.OfType<FileItem>().ToList();
+        if (CurrentPath == HistoryPath)
+        {
+            ShowHistoryMenu(selection, root, position);
+            return;
+        }
         ShellContextMenu.ShowForItems(hwnd, selection.Select(i => i.FullPath).ToList(), screen.X, screen.Y, extended,
             verb =>
             {

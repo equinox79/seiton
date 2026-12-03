@@ -53,6 +53,10 @@ dotnet build D:\tools\seiton\Seiton -nologo -v q
 - `SplitButton.Click` はイベント引数が `SplitButtonClickEventArgs`（通常の `Button` と型が違う）。
 - パンくずは `BreadcrumbBar` ではなく、`SetCrumbs` が項目ボタンと「>」ボタンを `StackPanel`（`ScrollViewer` 内）に並べる自前の実装。`BreadcrumbBar` の区切りは押せないため。「>」は `ShowCrumbMenuAsync` でその場所のサブフォルダー（「PC」はドライブ）を `MenuFlyout` で出して移動する（現在通っている枝は太字、300 件まで）。長いパスは `BreadcrumbPanel.SizeChanged` で右端（現在地）へスクロールする。
 - 画面操作で確認したショートカット: Alt+↑（上へ）、F4・Ctrl+L・Alt+D（アドレス欄）、Ctrl+A、Ctrl+Shift+I（選択の切り替え）。
+- ホーム（履歴・お気に入り）: ツリーの「ホーム」の次に「履歴」、PC の手前に「お気に入り」を並べる（`NavNodeKind.History` / `Favorite`、`RebuildFavoriteNodes`）。保存と共有は `Services\HomeService.cs` の `Favorites` / `FolderHistory`（static。`Changed` で全タブへ反映、設定は `AppSettings.Favorites` / `History`）。
+  - 履歴は仮の場所 `FolderView.HistoryPath`（`"seiton:history"`）。`IsVirtual` が PC と履歴を束ねる（新規作成・貼り付け・監視・検索・上へ・ドロップを無効にする判定）。`NormalizePath` は `Path.GetFullPath` が `:` で例外になるため履歴をそのまま通す。
+  - 通常のフォルダーの読み込みに成功するたびに `FolderHistory.Record`（同じフォルダーは先頭へ、200 件まで）。一覧は `BuildHistoryItems`（今は無いフォルダーは出さない。記録は残す）。開いた日時は「更新日時」の列（見出しは「開いた日時」に差し替え）、親フォルダー名は `Location`。列見出しで並べ替えるまでは新しい順（`_historySorted`）。
+  - お気に入りの追加・解除は、2 段目のツールバーの星ボタンと Ctrl+D（`ToggleFavorite`）。ツリーのお気に入り・履歴の右クリックはシェルのメニューではなく自前（`ShowHomeNodeMenu`: 開く・上へ/下へ・外す）。履歴の一覧の右クリックも自前（`ShowHistoryMenu`）。
 - `StartWatching` は通常のフォルダーのみ。シェルの場所（`::` で始まるパス）は監視・検索・新規フォルダー・テキスト プレビューを無効にしている。
 
 ## 動作確認の方法と、必ず守ること
