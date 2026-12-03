@@ -32,6 +32,7 @@ dotnet build D:\tools\seiton\Seiton -nologo -v q
   - `ShellIconWorker` / `IconProvider` — `IShellItemImageFactory` でアイコン・サムネイルを取得（STA スレッド）。拡張子単位でキャッシュ、exe/lnk/フォルダー/ドライブはパス単位。
   - `ShellContextMenu` — `IContextMenu`/2/3 によるエクスプローラーと同じ右クリックメニュー。サブメニュー描画のため `SetWindowSubclass` で転送。「開く」「名前の変更」はアプリ側で横取り。
   - `FileOperations` — `IFileOperation`（コピー・移動・名前変更・ごみ箱への削除）、アプリ自前の元に戻す履歴（Ctrl+Z）、クリップボード読み取り（`CF_HDROP` と Preferred DropEffect）。
+  - `ColumnLayout` — 詳細表示の列（名前・更新日時・作成日時・種類・サイズ・拡張子）の幅と表示を全タブで共有・保存。`Changed` イベントで各 `FolderView` が見出しと描画中の行へ反映する。
   - `AppSettings` — JSON 設定（一時ファイル経由で原子的に保存）。表示形式・並べ替え・プレビュー・隠しファイル表示・拡張子を隠すか、など。
 - `Assets\` — `Seiton.ico`（exe とウィンドウのアイコン。`csproj` の `ApplicationIcon` と出力へのコピー）、`icon-source.webp`（元画像。作り直し用）。
 
@@ -43,6 +44,8 @@ dotnet build D:\tools\seiton\Seiton -nologo -v q
 - ドラッグ中は `OriginalSource` が一覧になるため、ドロップ先は `VisualTreeHelper.FindElementsInHostCoordinates` でポインター位置から行を探す。
 - TreeView はデータ モード（`ItemsSource`）。展開済みの子は内部の `TreeViewList`（ListView）に並ぶので、選択・スクロールはそこから行う（`SyncTreeAsync`）。`CanDragItems=False` / `CanReorderItems=False` が必須。
 - 一覧のアイコン・サムネイルは表示された行だけ `ContainerContentChanging` で遅延取得。
+- 詳細表示の列幅は、見出し（`ColumnHeader`）と各行（テンプレートの Grid）の `ColumnDefinition` を、`ApplyColumnLayout` / `ApplyRowColumns` が実行時に同じ値へ揃える（行は `Loaded` と `ContainerContentChanging` で適用。再利用された行にも当てるため）。名前の列が残りの幅（`*`）を受け持ち、それ以外はピクセル幅。幅を変えるつまみ（`ColumnGrip`）は名前以外の見出しの左端に付く（左へドラッグで広がる）。境目のダブルクリックで、見出しと表示中の項目（文字数の多い 60 件）に合わせた幅にする（`FittingWidth`）。見出しの右クリックで出す列を選ぶ。
+- マウスの戻る／進むボタンは、一覧が先にクリックを処理するため `AddHandler(PointerPressedEvent, ..., handledEventsToo: true)` で受ける。
 - 大・中アイコンはサムネイル、小アイコン・一覧・詳細はアイコンを取得する（`ContainerContentChanging` で表示モードを見て分ける）。一覧（`ViewMode.List`）は `ItemsWrapGrid` を縦詰めにし、横スクロールだけを有効にしている。
 - 隠し・システム フォルダーは一覧では半透明で出し、ツリーには出さない。ただし表示中のフォルダーへ向かう途中の隠しフォルダー（例: `AppData`）だけは、ツリーの選択が現在地とずれないよう加える（`EnumerateSubfolders` の `alsoInclude`。別の場所へ移動して再読み込みすると消える）。「隠しファイルを表示」をオフにすると一覧からも除く（`Filter`。既定はオン）。
 - `TabView` は `VerticalAlignment="Stretch"` を明示すること。既定のままだと高さが中身の大きさで決まり、タブが 2 つ以上のときに一覧がウィンドウの途中で終わる。
@@ -66,12 +69,12 @@ dotnet build D:\tools\seiton\Seiton -nologo -v q
 方針: まずファイラーとして日常使いできることを優先し、「整頓」機能はその後に足す。
 
 完成済み: アイコン、右クリックメニュー、F2・コピー・切り取り・貼り付け・削除・ドラッグ＆ドロップ、並べ替え（列見出し＋メニュー）、表示形式（詳細・大/中/小アイコン・一覧）、検索（絞り込み＋サブフォルダー）、プレビュー ペイン、設定の保存、フォルダー ツリー、ネットワークの場所、ツールバーの操作ボタン、新規作成（フォルダー・テキスト・Markdown）、隠しファイル／ファイル名拡張子の表示切り替え、タブの右クリックと Ctrl+Shift+T、Ctrl+Z、アプリのアイコン。
-ツールバー・新規作成・並べ替え・隠しファイル・拡張子・タブ・Ctrl+Z は画面で一通り試して問題なし。
+ツールバー・新規作成・並べ替え・隠しファイル・拡張子・タブ・Ctrl+Z・表示形式・詳細表示の列（追加・幅のドラッグ・ダブルクリックで自動調整）・マウスの戻るボタンは画面で試して問題なし。
 
 未確認・未対応:
 - スマホ（ポータブル デバイス / Pixel 8）は、実機をつないでの確認がまだ。仕組みはごみ箱（シェルの名前空間）で検証済み。
 - ツリーへのドラッグ＆ドロップ、Shift+Delete、Alt+Enter、Seiton からエクスプローラーへのドラッグは未検証。エクスプローラーから Seiton へのドラッグ＆ドロップは確認済み。Ctrl+X は切り取りボタンと同じ処理（`CutSelection`）だが、どちらも個別には試していない。
-- 列の追加（作成日時・拡張子など）と列幅の変更、「並べて表示」「コンテンツ」の表示形式、「新規作成」のショートカット等、ホーム（ピン留め・最近使った項目）、2 ペインは未対応。
+- 「並べて表示」「コンテンツ」の表示形式、「新規作成」のショートカット等、ホーム（ピン留め・最近使った項目）、2 ペインは未対応。
 - シェルの場所のタブは、次回起動時に復元されない。
 - ごみ箱の中身は名前が元のフルパスで出る。
 - Ctrl+Z はシェルの場所の削除と Shift+Delete（完全削除）を戻せない。

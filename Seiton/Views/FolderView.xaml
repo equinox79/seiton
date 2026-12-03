@@ -207,8 +207,10 @@
                         <MenuFlyout Placement="Bottom" Opening="SortMenu_Opening">
                             <RadioMenuFlyoutItem x:Name="SortNameItem" Text="名前" GroupName="SortColumn" Tag="Name" Click="SortColumn_Click" />
                             <RadioMenuFlyoutItem x:Name="SortModifiedItem" Text="更新日時" GroupName="SortColumn" Tag="Modified" Click="SortColumn_Click" />
+                            <RadioMenuFlyoutItem x:Name="SortCreatedItem" Text="作成日時" GroupName="SortColumn" Tag="Created" Click="SortColumn_Click" />
                             <RadioMenuFlyoutItem x:Name="SortTypeItem" Text="種類" GroupName="SortColumn" Tag="Type" Click="SortColumn_Click" />
                             <RadioMenuFlyoutItem x:Name="SortSizeItem" Text="サイズ" GroupName="SortColumn" Tag="Size" Click="SortColumn_Click" />
+                            <RadioMenuFlyoutItem x:Name="SortExtensionItem" Text="拡張子" GroupName="SortColumn" Tag="Extension" Click="SortColumn_Click" />
                             <MenuFlyoutSeparator />
                             <RadioMenuFlyoutItem x:Name="SortAscendingItem" Text="昇順" GroupName="SortOrder" Tag="Ascending" Click="SortOrder_Click" />
                             <RadioMenuFlyoutItem x:Name="SortDescendingItem" Text="降順" GroupName="SortOrder" Tag="Descending" Click="SortOrder_Click" />
@@ -345,39 +347,64 @@
                 </Grid.RowDefinitions>
 
                 <!-- 列見出し（項目テンプレートと同じ列幅）。クリックで並べ替え -->
-                <Grid x:Name="ColumnHeader" Padding="16,4,16,2" ColumnSpacing="12">
+                <Grid x:Name="ColumnHeader" Padding="16,4,16,2">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" MinWidth="200" />
-                        <ColumnDefinition Width="140" />
-                        <ColumnDefinition Width="170" />
-                        <ColumnDefinition Width="110" />
+                        <ColumnDefinition Width="*" MinWidth="160" />
+                        <ColumnDefinition Width="152" />
+                        <ColumnDefinition Width="0" />
+                        <ColumnDefinition Width="182" />
+                        <ColumnDefinition Width="122" />
+                        <ColumnDefinition Width="0" />
                     </Grid.ColumnDefinitions>
-                    <Button Tag="Name" Click="SortHeader_Click" Style="{StaticResource HeaderButtonStyle}" Margin="22,0,0,0">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <TextBlock Text="名前" />
-                            <FontIcon x:Name="SortIconName" FontSize="10" Glyph="&#xE70E;" />
-                        </StackPanel>
-                    </Button>
-                    <Button Grid.Column="1" Tag="Modified" Click="SortHeader_Click" Style="{StaticResource HeaderButtonStyle}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <TextBlock Text="更新日時" />
-                            <FontIcon x:Name="SortIconModified" FontSize="10" Glyph="&#xE70E;" Visibility="Collapsed" />
-                        </StackPanel>
-                    </Button>
-                    <Button Grid.Column="2" Tag="Type" Click="SortHeader_Click" Style="{StaticResource HeaderButtonStyle}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <TextBlock Text="種類" />
-                            <FontIcon x:Name="SortIconType" FontSize="10" Glyph="&#xE70E;" Visibility="Collapsed" />
-                        </StackPanel>
-                    </Button>
-                    <Button Grid.Column="3" Tag="Size" Click="SortHeader_Click" Style="{StaticResource HeaderButtonStyle}" HorizontalContentAlignment="Right" Margin="0,0,-8,0">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon x:Name="SortIconSize" FontSize="10" Glyph="&#xE70E;" Visibility="Collapsed" />
-                            <TextBlock Text="サイズ" />
-                        </StackPanel>
-                    </Button>
+                    <Grid>
+                        <Button Tag="Name" Click="SortHeader_Click" Style="{StaticResource HeaderButtonStyle}" Margin="22,0,0,0">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock Text="名前" />
+                                <FontIcon x:Name="SortIconName" FontSize="10" Glyph="&#xE70E;" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                    <Grid Grid.Column="1">
+                        <Button Tag="Modified" Click="SortHeader_Click" Style="{StaticResource HeaderButtonStyle}" Margin="4,0,0,0">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock Text="更新日時" />
+                                <FontIcon x:Name="SortIconModified" FontSize="10" Glyph="&#xE70E;" Visibility="Collapsed" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                    <Grid Grid.Column="2">
+                        <Button Tag="Created" Click="SortHeader_Click" Style="{StaticResource HeaderButtonStyle}" Margin="4,0,0,0">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock Text="作成日時" />
+                                <FontIcon x:Name="SortIconCreated" FontSize="10" Glyph="&#xE70E;" Visibility="Collapsed" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                    <Grid Grid.Column="3">
+                        <Button Tag="Type" Click="SortHeader_Click" Style="{StaticResource HeaderButtonStyle}" Margin="4,0,0,0">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock Text="種類" />
+                                <FontIcon x:Name="SortIconType" FontSize="10" Glyph="&#xE70E;" Visibility="Collapsed" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                    <Grid Grid.Column="4">
+                        <Button Tag="Size" Click="SortHeader_Click" Style="{StaticResource HeaderButtonStyle}" HorizontalContentAlignment="Right" Margin="4,0,-8,0">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon x:Name="SortIconSize" FontSize="10" Glyph="&#xE70E;" Visibility="Collapsed" />
+                                <TextBlock Text="サイズ" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                    <Grid Grid.Column="5">
+                        <Button Tag="Extension" Click="SortHeader_Click" Style="{StaticResource HeaderButtonStyle}" Margin="4,0,0,0">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock Text="拡張子" />
+                                <FontIcon x:Name="SortIconExtension" FontSize="10" Glyph="&#xE70E;" Visibility="Collapsed" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
                 </Grid>
-
                 <ListView
                     x:Name="FileList"
                     Grid.Row="1"
@@ -403,38 +430,47 @@
                     </ListView.ItemContainerStyle>
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="models:FileItem">
-                            <Grid ColumnSpacing="12">
+                            <Grid Loaded="ItemRow_Loaded">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" MinWidth="200" />
-                                    <ColumnDefinition Width="140" />
-                                    <ColumnDefinition Width="170" />
-                                    <ColumnDefinition Width="110" />
+                                    <ColumnDefinition Width="*" MinWidth="160" />
+                                    <ColumnDefinition Width="152" />
+                                    <ColumnDefinition Width="0" />
+                                    <ColumnDefinition Width="182" />
+                                    <ColumnDefinition Width="122" />
+                                    <ColumnDefinition Width="0" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
                                     <Grid Width="20" Height="20" VerticalAlignment="Center" Opacity="{x:Bind IconOpacity}">
                                         <Image Source="{x:Bind Icon, Mode=OneWay}" Width="20" Height="20" />
                                         <FontIcon Glyph="{x:Bind Glyph}" FontSize="18" Visibility="{x:Bind GlyphVisibility, Mode=OneWay}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                                     </Grid>
-                                    <TextBlock Text="{x:Bind DisplayName, Mode=OneWay}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="{x:Bind NameVisibility, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind ToolTipText}" />
-                                    <TextBlock Text="{x:Bind Location}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind LocationVisibility}" />
+                                    <TextBlock Grid.Column="1" Text="{x:Bind DisplayName, Mode=OneWay}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="{x:Bind NameVisibility, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind ToolTipText}" />
+                                    <TextBlock Grid.Column="2" Text="{x:Bind Location}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind LocationVisibility}" />
                                     <TextBox
                                         x:Name="RenameBox"
+                                        Grid.Column="1"
+                                        Grid.ColumnSpan="2"
                                         Text="{x:Bind DisplayName}"
-                                        MinWidth="220"
                                         MinHeight="26"
                                         Padding="6,2"
                                         VerticalAlignment="Center"
                                         Visibility="{x:Bind RenameVisibility, Mode=OneWay}"
                                         KeyDown="RenameBox_KeyDown"
                                         LostFocus="RenameBox_LostFocus" />
-                                </StackPanel>
-                                <TextBlock Grid.Column="1" Text="{x:Bind ModifiedText}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <TextBlock Grid.Column="2" Text="{x:Bind TypeName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <TextBlock Grid.Column="3" Text="{x:Bind SizeText}" VerticalAlignment="Center" TextAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </Grid>
+                                <TextBlock Grid.Column="1" Margin="12,0,0,0" Text="{x:Bind ModifiedText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Grid.Column="2" Margin="12,0,0,0" Text="{x:Bind CreatedText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Grid.Column="3" Margin="12,0,0,0" Text="{x:Bind TypeName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Grid.Column="4" Margin="12,0,0,0" Text="{x:Bind SizeText}" VerticalAlignment="Center" TextAlignment="Right" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Grid.Column="5" Margin="12,0,0,0" Text="{x:Bind ExtensionText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </Grid>
                         </DataTemplate>
-                    </ListView.ItemTemplate>
-                </ListView>
+                    </ListView.ItemTemplate>                </ListView>
 
                 <!-- 大アイコン表示（サムネイル） -->
                 <GridView

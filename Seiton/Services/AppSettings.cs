@@ -15,6 +15,12 @@ internal sealed class AppSettings
     public bool ShowHidden { get; set; } = true;
     public bool HideExtensions { get; set; }
 
+    /// <summary>詳細表示の列の幅（キーは列名）。未設定の列は既定の幅。</summary>
+    public Dictionary<string, double> ColumnWidths { get; set; } = new();
+
+    /// <summary>詳細表示で出す列（名前は常に出す）。null なら既定の列。</summary>
+    public List<string>? VisibleColumns { get; set; }
+
     public int? WindowX { get; set; }
     public int? WindowY { get; set; }
     public int? WindowWidth { get; set; }

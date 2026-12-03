@@ -129,8 +129,10 @@ public sealed partial class FolderView : UserControl
     {
         Name,
         Modified,
+        Created,
         Type,
         Size,
+        Extension,
     }
 
     private SortColumn _sortColumn = SortColumn.Name;
@@ -151,6 +153,8 @@ public sealed partial class FolderView : UserControl
         var result = _sortColumn switch
         {
             SortColumn.Modified => Nullable.Compare(a.Modified, b.Modified),
+            SortColumn.Created => Nullable.Compare(a.Created, b.Created),
+            SortColumn.Extension => string.Compare(a.ExtensionText, b.ExtensionText, StringComparison.CurrentCultureIgnoreCase),
             SortColumn.Type => string.Compare(a.TypeName, b.TypeName, StringComparison.CurrentCultureIgnoreCase),
             SortColumn.Size => Nullable.Compare(a.Size, b.Size),
             _ => 0,
@@ -164,7 +168,7 @@ public sealed partial class FolderView : UserControl
         if (sender is not FrameworkElement { Tag: string tag } || !Enum.TryParse<SortColumn>(tag, out var column)) return;
 
         // 同じ列を押したら昇降を反転、別の列なら日時・サイズは「新しい順／大きい順」から始める
-        var descending = column == _sortColumn ? !_sortDescending : column is SortColumn.Modified or SortColumn.Size;
+        var descending = column == _sortColumn ? !_sortDescending : column is SortColumn.Modified or SortColumn.Created or SortColumn.Size;
         ApplySort(column, descending);
     }
 
@@ -180,10 +184,159 @@ public sealed partial class FolderView : UserControl
         AppSettings.Current.Save(); // 並び替えのみ（選択とスクロール位置を保つ）
     }
 
+    // ---- 詳細表示の列（幅の変更・表示する列の選択） ----
+
+    private ColumnLayout.Info? _gripColumn; // ドラッグ中の列
+    private double _gripStartX, _gripStartWidth, _gripMaxWidth;
+
+    private void InitColumnHeader()
+    {
+        // 名前以外の見出しの左端に、幅を変えるつまみを付ける。名前の列が残りの幅を受け持つので、左端を動かすとカーソルと境目が一致する
+        foreach (var cell in ColumnHeader.Children.OfType<Grid>().ToList())
+        {
+            var index = Grid.GetColumn(cell);
+            if (index == 0) continue;
+
+            var grip = new ColumnGrip { Width = 10, HorizontalAlignment = HorizontalAlignment.Left, Tag = ColumnLayout.All[index] };
+            grip.PointerPressed += Grip_PointerPressed;
+            grip.PointerMoved += Grip_PointerMoved;
+            grip.PointerReleased += Grip_PointerReleased;
+            grip.DoubleTapped += Grip_DoubleTapped;
+            grip.PointerCaptureLost += (_, _) => _gripColumn = null;
+            cell.Children.Add(grip);
+        }
+
+        // 見出しの右クリックで、出す列を選ぶ
+        var menu = new MenuFlyout();
+        foreach (var column in ColumnLayout.All.Skip(1))
+        {
+            var item = new ToggleMenuFlyoutItem { Text = column.Title, Tag = column };
+            item.Click += (_, _) => ColumnLayout.SetVisible(column, item.IsChecked);
+            menu.Items.Add(item);
+        }
+        menu.Opening += (_, _) =>
+        {
+            foreach (var item in menu.Items.OfType<ToggleMenuFlyoutItem>()) item.IsChecked = ColumnLayout.IsVisible((ColumnLayout.Info)item.Tag);
+        };
+        ColumnHeader.ContextFlyout = menu;
+    }
+
+    private void Grip_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is not ColumnGrip { Tag: ColumnLayout.Info column } grip) return;
+        grip.CapturePointer(e.Pointer);
+        _gripColumn = column;
+        _gripStartX = e.GetCurrentPoint(ColumnHeader).Position.X;
+        _gripStartWidth = ColumnLayout.WidthOf(column);
+        _gripMaxWidth = MaxWidthOf(column);
+    }
+
+    /// <summary>名前の列が最小幅になるところまで、その列を広げられる幅。</summary>
+    private double MaxWidthOf(ColumnLayout.Info column) =>
+        Math.Max(column.MinWidth, ColumnLayout.WidthOf(column) + Math.Max(0, ColumnHeader.ColumnDefinitions[0].ActualWidth - ColumnLayout.All[0].MinWidth));
+
+    /// <summary>境目のダブルクリック：見出しと表示中の項目がちょうど収まる幅にする（エクスプローラーと同じ）。</summary>
+    private void Grip_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        if (sender is not ColumnGrip { Tag: ColumnLayout.Info column }) return;
+        _gripColumn = null;
+        ColumnLayout.SetWidth(column, Math.Min(FittingWidth(column), MaxWidthOf(column)));
+        ColumnLayout.Save();
+        e.Handled = true;
+    }
+
+    private double FittingWidth(ColumnLayout.Info column)
+    {
+        static double TextWidth(string text, double fontSize)
+        {
+            var block = new TextBlock { Text = text, FontSize = fontSize };
+            block.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return block.DesiredSize.Width;
+        }
+
+        // 数千件でも軽いよう、文字数の多い値から一部だけ測る
+        var longest = _items
+            .Select(i => column.Key switch
+            {
+                "Modified" => i.ModifiedText,
+                "Created" => i.CreatedText,
+                "Type" => i.TypeName,
+                "Size" => i.SizeText,
+                "Extension" => i.ExtensionText,
+                _ => "",
+            })
+            .Where(t => t.Length > 0)
+            .Distinct()
+            .OrderByDescending(t => t.Length)
+            .Take(60);
+
+        var content = longest.Select(t => TextWidth(t, 14)).DefaultIfEmpty(0).Max() + 12 + 12; // 左の余白 + 右の余白
+        var header = TextWidth(column.Title, 12) + 4 + 8 + 8 + 22; // 見出しボタンの余白 + 並べ替えの矢印
+        return Math.Ceiling(Math.Max(content, header));
+    }
+
+    private void Grip_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (_gripColumn is not { } column) return;
+        var delta = _gripStartX - e.GetCurrentPoint(ColumnHeader).Position.X; // 左へ動かすと広がる
+        ColumnLayout.SetWidth(column, Math.Clamp(_gripStartWidth + delta, column.MinWidth, Math.Max(column.MinWidth, _gripMaxWidth)));
+    }
+
+    private void Grip_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is ColumnGrip grip) grip.ReleasePointerCapture(e.Pointer);
+        if (_gripColumn is not null) ColumnLayout.Save();
+        _gripColumn = null;
+    }
+
+    private static void ApplyColumns(ColumnDefinitionCollection definitions)
+    {
+        for (var i = 1; i < ColumnLayout.All.Count; i++)
+        {
+            var column = ColumnLayout.All[i];
+            definitions[i].Width = new GridLength(ColumnLayout.IsVisible(column) ? ColumnLayout.WidthOf(column) : 0);
+        }
+    }
+
+    /// <summary>見出しと、いま描画されている行の列幅・表示を合わせる。</summary>
+    private void ApplyColumnLayout()
+    {
+        ApplyColumns(ColumnHeader.ColumnDefinitions);
+        foreach (var cell in ColumnHeader.Children.OfType<Grid>())
+        {
+            cell.Visibility = ColumnLayout.IsVisible(ColumnLayout.All[Grid.GetColumn(cell)]) ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        if (FileList.ItemsPanelRoot is Panel panel)
+        {
+            foreach (var container in panel.Children.OfType<ListViewItem>())
+            {
+                if (container.ContentTemplateRoot is Grid row) ApplyRowColumns(row);
+            }
+        }
+    }
+
+    private static void ApplyRowColumns(Grid row)
+    {
+        ApplyColumns(row.ColumnDefinitions);
+        foreach (var cell in row.Children.OfType<FrameworkElement>())
+        {
+            var index = Grid.GetColumn(cell);
+            if (index > 0) cell.Visibility = ColumnLayout.IsVisible(ColumnLayout.All[index]) ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    private void ItemRow_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is Grid row) ApplyRowColumns(row);
+    }
+
     private void SortMenu_Opening(object? sender, object e)
     {
         SortNameItem.IsChecked = _sortColumn == SortColumn.Name;
         SortModifiedItem.IsChecked = _sortColumn == SortColumn.Modified;
+        SortCreatedItem.IsChecked = _sortColumn == SortColumn.Created;
+        SortExtensionItem.IsChecked = _sortColumn == SortColumn.Extension;
         SortTypeItem.IsChecked = _sortColumn == SortColumn.Type;
         SortSizeItem.IsChecked = _sortColumn == SortColumn.Size;
         SortAscendingItem.IsChecked = !_sortDescending;
@@ -242,6 +395,8 @@ public sealed partial class FolderView : UserControl
         {
             [SortColumn.Name] = SortIconName,
             [SortColumn.Modified] = SortIconModified,
+            [SortColumn.Created] = SortIconCreated,
+            [SortColumn.Extension] = SortIconExtension,
             [SortColumn.Type] = SortIconType,
             [SortColumn.Size] = SortIconSize,
         };
@@ -281,12 +436,34 @@ public sealed partial class FolderView : UserControl
         ApplyPreviewVisibility();
         ApplyViewMode();
         UpdateSortIcons();
+        InitColumnHeader();
+        ApplyColumnLayout();
+        ColumnLayout.Changed += ApplyColumnLayout;
+
+        // マウスの戻る／進むボタン。一覧などが先にクリックを処理するので、処理済みのイベントも受け取る
+        AddHandler(PointerPressedEvent, new PointerEventHandler(FolderView_PointerPressed), handledEventsToo: true);
+    }
+
+    private void FolderView_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        switch (e.GetCurrentPoint(this).Properties.PointerUpdateKind)
+        {
+            case PointerUpdateKind.XButton1Pressed:
+                GoBack();
+                e.Handled = true;
+                break;
+            case PointerUpdateKind.XButton2Pressed:
+                GoForward();
+                e.Handled = true;
+                break;
+        }
     }
 
     /// <summary>タブを閉じるときに呼ぶ。</summary>
     public void Close()
     {
         ExtensionsVisibilityChanged -= OnExtensionsVisibilityChanged;
+        ColumnLayout.Changed -= ApplyColumnLayout;
         _loadCts?.Cancel();
         _thumbnailCts.Cancel();
         _refreshTimer.Stop();
@@ -1400,6 +1577,9 @@ public sealed partial class FolderView : UserControl
     private void FileList_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
         if (args.InRecycleQueue || args.Item is not FileItem item) return;
+
+        // 再利用された行にも、いまの列幅・表示を当てる
+        if (sender == FileList && args.ItemContainer.ContentTemplateRoot is Grid row) ApplyRowColumns(row);
 
         // 大・中アイコンはサムネイル、小アイコン・一覧・詳細は 16〜20px のアイコン
         if (sender == FileGrid && _viewMode is ViewMode.Large or ViewMode.Medium)

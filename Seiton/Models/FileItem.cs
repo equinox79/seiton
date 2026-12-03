@@ -92,6 +92,7 @@ public sealed class FileItem : INotifyPropertyChanged
     public required string FullPath { get; init; }
     public required FileItemKind Kind { get; init; }
     public DateTime? Modified { get; init; }
+    public DateTime? Created { get; init; }
     public long? Size { get; init; }
     public string TypeName { get; init; } = "";
     public bool IsHidden { get; init; }
@@ -115,6 +116,11 @@ public sealed class FileItem : INotifyPropertyChanged
     public double IconOpacity => IsHidden ? 0.5 : 1.0;
 
     public string ModifiedText => Modified?.ToString("yyyy/MM/dd HH:mm") ?? "";
+
+    public string CreatedText => Created?.ToString("yyyy/MM/dd HH:mm") ?? "";
+
+    /// <summary>拡張子（"." なし）。ファイル以外は空。「拡張子」の列と並べ替えに使う。</summary>
+    public string ExtensionText => ExtensionLength > 0 ? Name[(Name.Length - ExtensionLength + 1)..] : "";
 
     /// <summary>エクスプローラーと同じく KB 単位（切り上げ）で表示する。</summary>
     public string SizeText => Size is not long s ? ""
