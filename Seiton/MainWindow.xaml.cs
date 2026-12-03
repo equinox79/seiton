@@ -14,6 +14,9 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
 
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Seiton.ico");
+        if (File.Exists(iconPath)) AppWindow.SetIcon(iconPath);
+
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(DragRegion);
         RestoreBounds();
