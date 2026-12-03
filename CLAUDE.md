@@ -11,8 +11,8 @@ Windows 11 向けのファイル管理アプリ。エクスプローラーの操
 - `nuget.config` で nuget.org だけを使う設定にしてある（ユーザー側のグローバル設定に存在しないローカル ソースがあり NU1301 になったため）。消さないこと。
 
 ```powershell
-dotnet build F:\tools\Seiton\Seiton -nologo -v q
-& "F:\tools\Seiton\Seiton\bin\Debug\net8.0-windows10.0.19041.0\win-x64\Seiton.exe"   # フォルダーのパスを引数にするとそのフォルダーだけ開く
+dotnet build D:\tools\seiton\Seiton -nologo -v q
+& "D:\tools\seiton\Seiton\bin\Debug\net8.0-windows10.0.19041.0\win-x64\Seiton.exe"   # フォルダーのパスを引数にするとそのフォルダーだけ開く
 ```
 
 - 起動中は exe がロックされ再ビルドできない。先に `CloseMainWindow()` で閉じる（設定が保存される）。
@@ -31,10 +31,12 @@ dotnet build F:\tools\Seiton\Seiton -nologo -v q
   - `ShellNamespace` — スマホ・ネットワークの場所など、通常のパスを持たない場所を `::{GUID}\...` 形式の解析名で列挙（専用 STA スレッド）。ネットワークの場所は `target.lnk` から接続先を解決。
   - `ShellIconWorker` / `IconProvider` — `IShellItemImageFactory` でアイコン・サムネイルを取得（STA スレッド）。拡張子単位でキャッシュ、exe/lnk/フォルダー/ドライブはパス単位。
   - `ShellContextMenu` — `IContextMenu`/2/3 によるエクスプローラーと同じ右クリックメニュー。サブメニュー描画のため `SetWindowSubclass` で転送。「開く」「名前の変更」はアプリ側で横取り。
-  - `FileOperations` — `IFileOperation`（コピー・移動・名前変更。元に戻すに対応）、クリップボード読み取り（`CF_HDROP` と Preferred DropEffect）。
+  - `FileOperations` — `IFileOperation`（コピー・移動・名前変更・ごみ箱への削除）、アプリ自前の元に戻す履歴（Ctrl+Z）、クリップボード読み取り（`CF_HDROP` と Preferred DropEffect）。
   - `AppSettings` — JSON 設定（一時ファイル経由で原子的に保存）。
 
 ## 実装上の注意点（ハマりどころ）
+
+- 元に戻す（Ctrl+Z）はシェルの取り消し記録を呼べない（「元に戻す」はエクスプローラーの表示部分が出す項目で、フォルダー背景メニューには undo が無い）ため、IFileOperationProgressSink で実際にできたパスを記録する自前のスタックで実装している。対象はコピー・移動・名前変更・新規フォルダー・ごみ箱への削除（ごみ箱の中のパスから元へ移動して戻す）。Shift+Delete とシェルの場所の削除は対象外。
 
 - ListView は F2 / Enter / 文字キーを自分で処理してしまうので、一覧のキーは `PreviewKeyDown` で受ける。Ctrl+V は UserControl のアクセラレーター（空のフォルダーでも効かせるため）。
 - ドラッグ中は `OriginalSource` が一覧になるため、ドロップ先は `VisualTreeHelper.FindElementsInHostCoordinates` でポインター位置から行を探す。
@@ -44,6 +46,8 @@ dotnet build F:\tools\Seiton\Seiton -nologo -v q
 - `StartWatching` は通常のフォルダーのみ。シェルの場所（`::` で始まるパス）は監視・検索・新規フォルダー・テキスト プレビューを無効にしている。
 
 ## 動作確認の方法と、必ず守ること
+
+- 自分でビルドした署名なしの exe は Smart App Control に実行を拒否される。このPCでは Smart App Control をオフにして動かしている。
 
 アプリは画面操作で確認してきた（スクリプトで SendKeys / mouse_event を送り、CopyFromScreen で撮影）。
 

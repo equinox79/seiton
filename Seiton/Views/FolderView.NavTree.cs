@@ -370,6 +370,12 @@ public sealed partial class FolderView
                 RenameFromTree(node);
                 return true;
             }
+            if (verb.Equals("delete", StringComparison.OrdinalIgnoreCase) &&
+                node.Kind is not (NavNodeKind.Computer or NavNodeKind.Drive) && node.Parent?.Kind != NavNodeKind.Computer &&
+                TryDelete([node.Path]))
+            {
+                return true;
+            }
             return false;
         });
     }

@@ -33,6 +33,7 @@
         <KeyboardAccelerator Key="L" Modifiers="Control" Invoked="FocusAddress_Invoked" />
         <KeyboardAccelerator Key="N" Modifiers="Control,Shift" Invoked="NewFolder_Invoked" />
         <KeyboardAccelerator Key="V" Modifiers="Control" Invoked="Paste_Invoked" />
+        <KeyboardAccelerator Key="Z" Modifiers="Control" Invoked="Undo_Invoked" />
         <KeyboardAccelerator Key="Number2" Modifiers="Control,Shift" Invoked="ViewLarge_Invoked" />
         <KeyboardAccelerator Key="Number6" Modifiers="Control,Shift" Invoked="ViewDetails_Invoked" />
         <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="FocusSearch_Invoked" />

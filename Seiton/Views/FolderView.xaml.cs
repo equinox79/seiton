@@ -843,7 +843,8 @@ public sealed partial class FolderView : UserControl
                 BeginRename(ActiveList.SelectedItem as FileItem);
                 break;
             case VirtualKey.Delete:
-                InvokeOnSelection("delete"); // Shift 併用で完全に削除（シェルが判定）
+                // ごみ箱へ（元に戻せる）。Shift 併用の完全削除とシェルの場所はシェルに任せる
+                if (!TryDelete(SelectedFileItems().Select(i => i.FullPath).ToList())) InvokeOnSelection("delete");
                 break;
             case VirtualKey.C when ctrl:
                 if (InvokeOnSelection("copy")) StatusText.Text = $"{ActiveList.SelectedItems.Count:N0} 個の項目をコピーしました";
@@ -868,6 +869,28 @@ public sealed partial class FolderView : UserControl
     // ---- ファイル操作 ----
 
     private string? _pendingSelect; // 次の再列挙で選択する項目
+
+    /// <summary>ごみ箱へ送る（元に戻せる）。Shift 併用・シェルの場所・空の指定はシェルに任せるので false を返す。</summary>
+    internal bool TryDelete(IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0 || IsKeyDown(VirtualKey.Shift)) return false;
+        if (paths.Any(ShellNamespace.IsShellPath)) return false;
+        _ = DeleteAsync(paths);
+        return true;
+    }
+
+    private async Task DeleteAsync(IReadOnlyList<string> paths)
+    {
+        try
+        {
+            await FileOperations.DeleteAsync(Hwnd, paths);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"削除できません: {ex.Message}";
+        }
+        await RefreshInPlaceAsync();
+    }
 
     private bool InvokeOnSelection(string verb, bool allowDrives = false)
     {
@@ -916,6 +939,7 @@ public sealed partial class FolderView : UserControl
         try
         {
             Directory.CreateDirectory(path);
+            FileOperations.RecordCreatedFolder(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -1336,6 +1360,11 @@ public sealed partial class FolderView : UserControl
                     BeginRename(clicked);
                     return true;
                 }
+                if (verb.Equals("delete", StringComparison.OrdinalIgnoreCase) && selection.All(i => i.Kind != FileItemKind.Drive) &&
+                    TryDelete(selection.Select(i => i.FullPath).ToList()))
+                {
+                    return true;
+                }
                 // フォルダーを「開く」はエクスプローラーではなくこのタブで開く
                 if (selection.Count == 1 && selection[0].IsContainer &&
                     (verb.Equals("open", StringComparison.OrdinalIgnoreCase) || verb.Equals("explore", StringComparison.OrdinalIgnoreCase)))
@@ -1574,6 +1603,29 @@ public sealed partial class FolderView : UserControl
         if (FocusManager.GetFocusedElement(XamlRoot) is TextBox) return;
         _ = PasteAsync();
         a.Handled = true;
+    }
+
+    private void Undo_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a)
+    {
+        // テキスト入力中は文字の取り消しとして扱う
+        if (FocusManager.GetFocusedElement(XamlRoot) is TextBox) return;
+        _ = UndoAsync();
+        a.Handled = true;
+    }
+
+    /// <summary>このアプリで行ったコピー・移動・名前変更・フォルダー作成を 1 件元に戻す（削除は対象外）。</summary>
+    private async Task UndoAsync()
+    {
+        try
+        {
+            var label = await FileOperations.UndoAsync(Hwnd);
+            StatusText.Text = label is null ? "元に戻せる操作がありません" : $"元に戻しました: {label}";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"元に戻せません: {ex.Message}";
+        }
+        await RefreshInPlaceAsync();
     }
 
     private void NewFolder_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { _ = NewFolderAsync(); a.Handled = true; }

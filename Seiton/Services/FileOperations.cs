@@ -9,49 +9,203 @@ namespace Seiton.Services;
 /// </summary>
 internal static class FileOperations
 {
-    public static Task CopyAsync(IntPtr owner, IReadOnlyList<string> sources, string destination)
+    public static async Task CopyAsync(IntPtr owner, IReadOnlyList<string> sources, string destination)
     {
         // 同じフォルダーへのコピーは「- コピー」を付けた名前で複製する（エクスプローラーと同じ）
         var sameFolder = sources.All(s => SameFolder(Path.GetDirectoryName(s), destination));
-        return RunAsync(owner, sameFolder ? FOF_RENAMEONCOLLISION : 0, op =>
+        var log = new OperationLog();
+        try
         {
-            using var dest = ShellItem.Create(destination);
-            foreach (var source in sources)
+            await RunAsync(owner, sameFolder ? FOF_RENAMEONCOLLISION : 0, op =>
             {
-                using var item = ShellItem.Create(source);
-                op.CopyItem(item.Value, dest.Value, null, IntPtr.Zero);
+                using var dest = ShellItem.Create(destination);
+                foreach (var source in sources)
+                {
+                    using var item = ShellItem.Create(source);
+                    op.CopyItem(item.Value, dest.Value, null, IntPtr.Zero);
+                }
+            }, log);
+        }
+        finally
+        {
+            // 途中でキャンセルされても、できた分は元に戻せるようにする
+            var created = log.Copied.Select(c => c.New).ToList();
+            if (created.Count > 0)
+            {
+                Push($"{created.Count:N0} 個の項目のコピー", o => DeleteToRecycleBinAsync(o, created));
             }
-        });
+        }
     }
 
-    public static Task MoveAsync(IntPtr owner, IReadOnlyList<string> sources, string destination)
+    public static async Task MoveAsync(IntPtr owner, IReadOnlyList<string> sources, string destination)
     {
         var targets = sources.Where(s => !SameFolder(Path.GetDirectoryName(s), destination)).ToList();
-        if (targets.Count == 0) return Task.CompletedTask;
+        if (targets.Count == 0) return;
 
-        return RunAsync(owner, 0, op =>
+        var log = new OperationLog();
+        try
         {
-            using var dest = ShellItem.Create(destination);
-            foreach (var source in targets)
+            await RunAsync(owner, 0, op =>
             {
-                using var item = ShellItem.Create(source);
-                op.MoveItem(item.Value, dest.Value, null, IntPtr.Zero);
+                using var dest = ShellItem.Create(destination);
+                foreach (var source in targets)
+                {
+                    using var item = ShellItem.Create(source);
+                    op.MoveItem(item.Value, dest.Value, null, IntPtr.Zero);
+                }
+            }, log);
+        }
+        finally
+        {
+            var moved = log.Moved.ToList();
+            if (moved.Count > 0)
+            {
+                Push($"{moved.Count:N0} 個の項目の移動", o => MoveBackAsync(o, moved));
             }
-        });
+        }
     }
 
-    public static Task RenameAsync(IntPtr owner, string path, string newName) =>
-        RunAsync(owner, 0, op =>
+    public static async Task RenameAsync(IntPtr owner, string path, string newName)
+    {
+        await RunAsync(owner, 0, op =>
         {
             using var item = ShellItem.Create(path);
             op.RenameItem(item.Value, newName, IntPtr.Zero);
-        });
+        }, null);
+
+        var renamed = Path.Combine(Path.GetDirectoryName(path)!, newName);
+        var oldName = Path.GetFileName(path);
+        Push("名前の変更", o => RunAsync(o, 0, op =>
+        {
+            using var item = ShellItem.Create(renamed);
+            op.RenameItem(item.Value, oldName, IntPtr.Zero);
+        }, null));
+    }
+
+    /// <summary>ごみ箱へ送る。ごみ箱に入った項目を記録し、元に戻せるようにする（確認ダイアログはシェルの設定に従う）。</summary>
+    public static async Task DeleteAsync(IntPtr owner, IReadOnlyList<string> paths)
+    {
+        var log = new OperationLog();
+        try
+        {
+            await RunAsync(owner, 0, op =>
+            {
+                foreach (var path in paths)
+                {
+                    using var item = ShellItem.Create(path);
+                    op.DeleteItem(item.Value, IntPtr.Zero);
+                }
+            }, log);
+        }
+        finally
+        {
+            var deleted = log.Deleted.ToList();
+            if (deleted.Count > 0)
+            {
+                Push($"{deleted.Count:N0} 個の項目の削除", o => MoveBackAsync(o, deleted)); // ごみ箱の項目を元の場所と名前へ戻す
+            }
+        }
+    }
+
+    /// <summary>アプリ側で作ったフォルダーを、元に戻せるように記録する。</summary>
+    public static void RecordCreatedFolder(string path) =>
+        Push("フォルダーの作成", o => DeleteToRecycleBinAsync(o, new[] { path }));
+
+    // ---- 元に戻す（このアプリで行ったコピー・移動・名前変更・フォルダー作成） ----
+    // シェル（エクスプローラー）の取り消し記録は外から呼べないため、自前の履歴を持つ。
+
+    private sealed record UndoEntry(string Label, Func<IntPtr, Task> Undo);
+
+    private static readonly Stack<UndoEntry> s_undo = new();
+
+    private static void Push(string label, Func<IntPtr, Task> undo) => s_undo.Push(new UndoEntry(label, undo));
+
+    /// <summary>直前の操作を 1 件元に戻す。戻せる操作が無ければ null、あれば操作の名前を返す。UI スレッドから呼ぶこと。</summary>
+    public static async Task<string?> UndoAsync(IntPtr owner)
+    {
+        if (s_undo.Count == 0) return null;
+        var entry = s_undo.Pop();
+        await entry.Undo(owner);
+        return entry.Label;
+    }
+
+    private static Task DeleteToRecycleBinAsync(IntPtr owner, IReadOnlyList<string> paths) =>
+        RunAsync(owner, 0, op =>
+        {
+            foreach (var path in paths)
+            {
+                if (!Path.Exists(path)) continue; // すでに無いものは飛ばす
+                using var item = ShellItem.Create(path);
+                op.DeleteItem(item.Value, IntPtr.Zero);
+            }
+        }, null);
+
+    private static Task MoveBackAsync(IntPtr owner, IReadOnlyList<(string Old, string New)> moved) =>
+        RunAsync(owner, 0, op =>
+        {
+            foreach (var (oldPath, newPath) in moved)
+            {
+                using var item = ShellItem.Create(newPath);
+                using var dest = ShellItem.Create(Path.GetDirectoryName(oldPath)!);
+                op.MoveItem(item.Value, dest.Value, Path.GetFileName(oldPath), IntPtr.Zero);
+            }
+        }, null);
 
     private static bool SameFolder(string? a, string? b) =>
         a is not null && b is not null &&
         string.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b), StringComparison.OrdinalIgnoreCase);
 
-    private static Task RunAsync(IntPtr owner, uint extraFlags, Action<IFileOperation> configure)
+    /// <summary>実際にできたパス（名前の衝突で変わった名前も含む）を IFileOperation の通知から集める。</summary>
+    private sealed class OperationLog
+    {
+        public List<(string Old, string New)> Copied { get; } = new();
+        public List<(string Old, string New)> Moved { get; } = new();
+        /// <summary>削除：Old は元のパス、New はごみ箱の中のパス（完全に消えた場合は記録しない）。</summary>
+        public List<(string Old, string New)> Deleted { get; } = new();
+    }
+
+    private static string? PathOf(IShellItem? item)
+    {
+        if (item is null) return null;
+        if (item.GetDisplayName(SIGDN_FILESYSPATH, out var p) != 0 || p == IntPtr.Zero) return null;
+        try { return Marshal.PtrToStringUni(p); }
+        finally { Marshal.FreeCoTaskMem(p); }
+    }
+
+    [ComVisible(true)]
+    private sealed class ProgressSink(OperationLog log) : IFileOperationProgressSink
+    {
+        public int StartOperations() => 0;
+        public int FinishOperations(int hrResult) => 0;
+        public int PreRenameItem(uint dwFlags, IShellItem psiItem, string? pszNewName) => 0;
+        public int PostRenameItem(uint dwFlags, IShellItem psiItem, string pszNewName, int hrRename, IShellItem? psiNewlyCreated) => 0;
+        public int PreMoveItem(uint dwFlags, IShellItem psiItem, IShellItem psiDestinationFolder, string? pszNewName) => 0;
+        public int PostMoveItem(uint dwFlags, IShellItem psiItem, IShellItem psiDestinationFolder, string? pszNewName, int hrMove, IShellItem? psiNewlyCreated)
+        {
+            if (hrMove >= 0 && PathOf(psiItem) is { } old && PathOf(psiNewlyCreated) is { } created) log.Moved.Add((old, created));
+            return 0;
+        }
+        public int PreCopyItem(uint dwFlags, IShellItem psiItem, IShellItem psiDestinationFolder, string? pszNewName) => 0;
+        public int PostCopyItem(uint dwFlags, IShellItem psiItem, IShellItem psiDestinationFolder, string? pszNewName, int hrCopy, IShellItem? psiNewlyCreated)
+        {
+            if (hrCopy >= 0 && PathOf(psiItem) is { } old && PathOf(psiNewlyCreated) is { } created) log.Copied.Add((old, created));
+            return 0;
+        }
+        public int PreDeleteItem(uint dwFlags, IShellItem psiItem) => 0;
+        public int PostDeleteItem(uint dwFlags, IShellItem psiItem, int hrDelete, IShellItem? psiNewlyCreated)
+        {
+            if (hrDelete >= 0 && PathOf(psiItem) is { } old && PathOf(psiNewlyCreated) is { } recycled) log.Deleted.Add((old, recycled));
+            return 0;
+        }
+        public int PreNewItem(uint dwFlags, IShellItem psiDestinationFolder, string? pszNewName) => 0;
+        public int PostNewItem(uint dwFlags, IShellItem psiDestinationFolder, string? pszNewName, string? pszTemplateName, uint dwFileAttributes, int hrNew, IShellItem? psiNewItem) => 0;
+        public int UpdateProgress(uint iWorkTotal, uint iWorkSoFar) => 0;
+        public int ResetTimer() => 0;
+        public int PauseTimer() => 0;
+        public int ResumeTimer() => 0;
+    }
+
+    private static Task RunAsync(IntPtr owner, uint extraFlags, Action<IFileOperation> configure, OperationLog? log)
     {
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
@@ -61,6 +215,7 @@ internal static class FileOperations
             {
                 op = (IFileOperation)Activator.CreateInstance(Type.GetTypeFromCLSID(CLSID_FileOperation)!)!;
                 op.SetOwnerWindow(owner);
+                if (log is not null) op.Advise(new ProgressSink(log), out _);
                 op.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR | FOFX_ADDUNDORECORD | extraFlags);
                 configure(op);
                 op.PerformOperations(); // キャンセル時はエラーが返るが、ユーザー操作なので無視する
@@ -139,6 +294,7 @@ internal static class FileOperations
     private const uint FOF_ALLOWUNDO = 0x0040;
     private const uint FOF_NOCONFIRMMKDIR = 0x0200;
     private const uint FOFX_ADDUNDORECORD = 0x20000000;
+    private const uint SIGDN_FILESYSPATH = 0x80058000;
     private const uint CF_HDROP = 15;
     private const int DROPEFFECT_MOVE = 2;
 
@@ -162,12 +318,38 @@ internal static class FileOperations
     [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IShellItem
     {
+        [PreserveSig] int BindToHandler(IntPtr pbc, ref Guid bhid, ref Guid riid, out IntPtr ppv);
+        [PreserveSig] int GetParent(out IShellItem ppsi);
+        [PreserveSig] int GetDisplayName(uint sigdnName, out IntPtr ppszName);
+        [PreserveSig] int GetAttributes(uint sfgaoMask, out uint psfgaoAttribs);
+        [PreserveSig] int Compare(IShellItem psi, uint hint, out int piOrder);
+    }
+
+    [ComImport, Guid("04b0f1a7-9490-44bc-96e1-4296a31252e2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IFileOperationProgressSink
+    {
+        [PreserveSig] int StartOperations();
+        [PreserveSig] int FinishOperations(int hrResult);
+        [PreserveSig] int PreRenameItem(uint dwFlags, IShellItem psiItem, [MarshalAs(UnmanagedType.LPWStr)] string? pszNewName);
+        [PreserveSig] int PostRenameItem(uint dwFlags, IShellItem psiItem, [MarshalAs(UnmanagedType.LPWStr)] string pszNewName, int hrRename, IShellItem? psiNewlyCreated);
+        [PreserveSig] int PreMoveItem(uint dwFlags, IShellItem psiItem, IShellItem psiDestinationFolder, [MarshalAs(UnmanagedType.LPWStr)] string? pszNewName);
+        [PreserveSig] int PostMoveItem(uint dwFlags, IShellItem psiItem, IShellItem psiDestinationFolder, [MarshalAs(UnmanagedType.LPWStr)] string? pszNewName, int hrMove, IShellItem? psiNewlyCreated);
+        [PreserveSig] int PreCopyItem(uint dwFlags, IShellItem psiItem, IShellItem psiDestinationFolder, [MarshalAs(UnmanagedType.LPWStr)] string? pszNewName);
+        [PreserveSig] int PostCopyItem(uint dwFlags, IShellItem psiItem, IShellItem psiDestinationFolder, [MarshalAs(UnmanagedType.LPWStr)] string? pszNewName, int hrCopy, IShellItem? psiNewlyCreated);
+        [PreserveSig] int PreDeleteItem(uint dwFlags, IShellItem psiItem);
+        [PreserveSig] int PostDeleteItem(uint dwFlags, IShellItem psiItem, int hrDelete, IShellItem? psiNewlyCreated);
+        [PreserveSig] int PreNewItem(uint dwFlags, IShellItem psiDestinationFolder, [MarshalAs(UnmanagedType.LPWStr)] string? pszNewName);
+        [PreserveSig] int PostNewItem(uint dwFlags, IShellItem psiDestinationFolder, [MarshalAs(UnmanagedType.LPWStr)] string? pszNewName, [MarshalAs(UnmanagedType.LPWStr)] string? pszTemplateName, uint dwFileAttributes, int hrNew, IShellItem? psiNewItem);
+        [PreserveSig] int UpdateProgress(uint iWorkTotal, uint iWorkSoFar);
+        [PreserveSig] int ResetTimer();
+        [PreserveSig] int PauseTimer();
+        [PreserveSig] int ResumeTimer();
     }
 
     [ComImport, Guid("947aab5f-0a5c-4c13-b4d6-4bf7836fc9f8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IFileOperation
     {
-        [PreserveSig] int Advise(IntPtr pfops, out uint pdwCookie);
+        [PreserveSig] int Advise([MarshalAs(UnmanagedType.Interface)] IFileOperationProgressSink pfops, out uint pdwCookie);
         [PreserveSig] int Unadvise(uint dwCookie);
         [PreserveSig] int SetOperationFlags(uint dwOperationFlags);
         [PreserveSig] int SetProgressMessage([MarshalAs(UnmanagedType.LPWStr)] string pszMessage);

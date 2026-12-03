@@ -38,7 +38,11 @@ internal static class ShellContextMenu
     /// </summary>
     public static bool InvokeVerb(IntPtr hwnd, IReadOnlyList<string> paths, string verb)
     {
-        var pcm = CreateItemsMenu(paths);
+        return InvokeVerbOn(hwnd, CreateItemsMenu(paths), verb);
+    }
+
+    private static bool InvokeVerbOn(IntPtr hwnd, IntPtr pcm, string verb)
+    {
         if (pcm == IntPtr.Zero) return false;
 
         var menu = (IContextMenu)Marshal.GetObjectForIUnknown(pcm);
@@ -110,24 +114,31 @@ internal static class ShellContextMenu
     /// <summary>フォルダーの空白部分のメニュー（新規作成・貼り付け・プロパティ等）を表示する。</summary>
     public static void ShowForBackground(IntPtr hwnd, string folder, int screenX, int screenY, bool extended)
     {
+        var pcm = CreateBackgroundMenu(hwnd, folder);
+        if (pcm == IntPtr.Zero) return;
+
+        var flags = extended ? CMF.EXTENDEDVERBS : CMF.NORMAL;
+        ShowMenu(hwnd, pcm, flags, screenX, screenY, folder.StartsWith("::", StringComparison.Ordinal) ? null : folder, _ => false);
+    }
+
+    /// <summary>フォルダーの空白部分の IContextMenu（呼び出し側で Release する）。失敗時は IntPtr.Zero。</summary>
+    private static IntPtr CreateBackgroundMenu(IntPtr hwnd, string folder)
+    {
         var iidItem = typeof(IShellItem).GUID;
-        if (SHCreateItemFromParsingName(folder, IntPtr.Zero, ref iidItem, out var item) != 0 || item is null) return;
+        if (SHCreateItemFromParsingName(folder, IntPtr.Zero, ref iidItem, out var item) != 0 || item is null) return IntPtr.Zero;
 
         try
         {
             var bhid = BHID_SFObject;
             var iidFolder = typeof(IShellFolder).GUID;
-            if (item.BindToHandler(IntPtr.Zero, ref bhid, ref iidFolder, out var pFolder) != 0) return;
+            if (item.BindToHandler(IntPtr.Zero, ref bhid, ref iidFolder, out var pFolder) != 0) return IntPtr.Zero;
 
             var shellFolder = (IShellFolder)Marshal.GetObjectForIUnknown(pFolder);
             Marshal.Release(pFolder);
             try
             {
                 var iidMenu = typeof(IContextMenu).GUID;
-                if (shellFolder.CreateViewObject(hwnd, ref iidMenu, out var pcm) != 0) return;
-
-                var flags = extended ? CMF.EXTENDEDVERBS : CMF.NORMAL;
-                ShowMenu(hwnd, pcm, flags, screenX, screenY, folder.StartsWith("::", StringComparison.Ordinal) ? null : folder, _ => false);
+                return shellFolder.CreateViewObject(hwnd, ref iidMenu, out var pcm) == 0 ? pcm : IntPtr.Zero;
             }
             finally
             {
