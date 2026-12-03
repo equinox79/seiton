@@ -267,6 +267,13 @@
                 <ToggleButton x:Name="FavoriteToggle" Width="36" Height="32" Padding="0" Background="Transparent" BorderThickness="0" Click="FavoriteToggle_Click" ToolTipService.ToolTip="お気に入りに追加 (Ctrl+D)">
                     <FontIcon x:Name="FavoriteIcon" Glyph="&#xE734;" FontSize="14" />
                 </ToggleButton>
+                <!-- 表示中のフォルダー（サブフォルダー込み）から、中身が同じファイルを探して一覧にする -->
+                <Button x:Name="DuplicateButton" Click="FindDuplicates_Click" Height="32" Padding="8,0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="このフォルダーの重複ファイルを探す">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE721;" FontSize="14" />
+                        <TextBlock Text="重複を探す" FontSize="12" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
                 <ToggleButton x:Name="PreviewToggle" Width="36" Height="32" Padding="0" Background="Transparent" BorderThickness="0" Click="PreviewToggle_Click" ToolTipService.ToolTip="プレビュー ウィンドウ (Alt+P)">
                     <FontIcon Glyph="&#xE8A1;" FontSize="14" />
                 </ToggleButton>
@@ -404,7 +411,7 @@
                     <Grid Grid.Column="3">
                         <Button Tag="Type" Click="SortHeader_Click" Style="{StaticResource HeaderButtonStyle}" Margin="4,0,0,0">
                             <StackPanel Orientation="Horizontal" Spacing="6">
-                                <TextBlock Text="種類" />
+                                <TextBlock x:Name="TypeHeaderText" Text="種類" />
                                 <FontIcon x:Name="SortIconType" FontSize="10" Glyph="&#xE70E;" Visibility="Collapsed" />
                             </StackPanel>
                         </Button>
