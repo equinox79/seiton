@@ -17,6 +17,21 @@
         TabCloseRequested="Tabs_TabCloseRequested"
         TabWidthMode="SizeToContent"
         IsAddTabButtonVisible="True">
+        <TabView.TabStripHeader>
+            <!-- 左上のアイコン。押すとアプリのメニュー（中身は MainWindow.xaml.cs の BuildAppMenu） -->
+            <Button
+                x:Name="AppMenuButton"
+                Width="36"
+                Height="32"
+                Margin="6,4,2,0"
+                Padding="0"
+                VerticalAlignment="Center"
+                Background="Transparent"
+                BorderThickness="0"
+                ToolTipService.ToolTip="メニュー">
+                <Image x:Name="AppIcon" Width="18" Height="18" />
+            </Button>
+        </TabView.TabStripHeader>
         <TabView.TabStripFooter>
             <!-- タイトルバーとしてドラッグできる領域 -->
             <Grid x:Name="DragRegion" MinWidth="120" Background="Transparent" />

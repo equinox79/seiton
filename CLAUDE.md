@@ -21,8 +21,8 @@ dotnet build D:\tools\seiton\Seiton -nologo -v q
 ## 構成（`Seiton\` 配下）
 
 - `App.xaml.cs` — 起動。引数のフォルダー、無ければ前回のタブを復元（存在するフォルダーだけ）。`CodePagesEncodingProvider` を登録（Shift_JIS のプレビュー用）。
-- `MainWindow` — TabView、Mica、タイトルバーまで拡張。Ctrl+T / Ctrl+W / Ctrl+Shift+T（閉じたタブを開き直す）、タブの右クリック（複製・ほかを閉じる・右側を閉じる）。Ctrl+Tab・Ctrl+1〜9・ドラッグでの並べ替えは TabView 標準。ウィンドウ位置の保存・復元、アイコン（`AppWindow.SetIcon`）。
-- `Views\FolderView` — 1 タブ分。ツールバー（戻る/進む/上へ/更新、新規作成の分割ボタン、切り取り/コピー/貼り付け/名前変更/削除、並べ替えメニュー、表示メニュー［詳細・大アイコン、ファイル名拡張子、隠しファイル］、プレビュー）、パンくず/アドレス欄、検索、列見出し（クリックで並べ替え）、詳細(ListView)、大・中・小アイコンと一覧(GridView。項目テンプレートと並べ方を `ApplyViewMode` で差し替える)、プレビュー ペイン。
+- `MainWindow` — TabView、Mica、タイトルバーまで拡張。Ctrl+T / Ctrl+W / Ctrl+Shift+T（閉じたタブを開き直す）、タブの右クリック（複製・ほかを閉じる・右側を閉じる）。Ctrl+Tab・Ctrl+1〜9・ドラッグでの並べ替えは TabView 標準。ウィンドウ位置の保存・復元、アイコン（`AppWindow.SetIcon`）。タブの左のアイコン（`TabStripHeader` のボタン）を押すとアプリのメニュー（`BuildAppMenu`: 新しいタブ・閉じたタブを開く・新しいウィンドウ［別プロセス］・Seiton について・終了）。ボタンの絵は `BitmapImage` が `.ico` を読めないため、`Assets\Seiton-256.png`（`.ico` の 256px のフレームを取り出したもの）を使う。
+- `Views\FolderView` — 1 タブ分。ツールバーは 2 段（1 段目: 戻る/進む/上へ/更新・パンくず/アドレス欄・検索、2 段目: 新規作成の分割ボタン、切り取り/コピー/貼り付け/名前変更/削除、並べ替えメニュー、表示メニュー［詳細・大アイコン、ファイル名拡張子、隠しファイル］、プレビュー）、列見出し（クリックで並べ替え）、詳細(ListView)、大・中・小アイコンと一覧(GridView。項目テンプレートと並べ方を `ApplyViewMode` で差し替える)、プレビュー ペイン。
   - `FolderView.xaml.cs` — 移動・履歴、読み込み、`ApplyDiff` による差分更新、検索、F2/コピー/切り取り/貼り付け/削除、ドラッグ＆ドロップ、右クリック、プレビュー。
   - `FolderView.NavTree.cs` — 左ペインのフォルダー ツリー（遅延読み込み、現在のフォルダーとの同期、右クリック、ドロップ先）。
 - `Models\FileItem.cs`（一覧の 1 行。`DisplayName` は拡張子を隠す設定を反映した表示名）、`Models\NavNode.cs`（ツリーの 1 ノード）。

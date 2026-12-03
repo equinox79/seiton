@@ -1,4 +1,4 @@
-using Microsoft.UI.Windowing;
+﻿using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -16,6 +16,10 @@ public sealed partial class MainWindow : Window
 
         var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Seiton.ico");
         if (File.Exists(iconPath)) AppWindow.SetIcon(iconPath);
+        // BitmapImage は .ico を読めないため、ボタン用に PNG を使う
+        var pngPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Seiton-256.png");
+        if (File.Exists(pngPath)) AppIcon.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(pngPath));
+        AppMenuButton.Flyout = BuildAppMenu();
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(DragRegion);
@@ -169,6 +173,56 @@ public sealed partial class MainWindow : Window
         menu.Items.Add(closeRight);
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(reopen);
+        return menu;
+    }
+
+    /// <summary>左上のアイコンを押したときのメニュー。</summary>
+    private MenuFlyout BuildAppMenu()
+    {
+        var menu = new MenuFlyout();
+
+        var newTab = new MenuFlyoutItem { Text = "新しいタブ", KeyboardAcceleratorTextOverride = "Ctrl+T" };
+        newTab.Click += (_, _) => AddTab(FolderView.ComputerPath);
+
+        var reopen = new MenuFlyoutItem { Text = "閉じたタブを開く", KeyboardAcceleratorTextOverride = "Ctrl+Shift+T" };
+        reopen.Click += (_, _) => ReopenClosedTab();
+
+        var newWindow = new MenuFlyoutItem { Text = "新しいウィンドウ" };
+        newWindow.Click += (_, _) =>
+        {
+            // 別のウィンドウとして起動する（今のフォルダーを開く）
+            if (Environment.ProcessPath is not { } exe) return;
+            var path = (Tabs.SelectedItem as TabViewItem)?.Content is FolderView { CurrentPath.Length: > 0 } view ? view.CurrentPath : null;
+            var info = new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false };
+            if (path is not null) info.ArgumentList.Add(path);
+            System.Diagnostics.Process.Start(info);
+        };
+
+        var about = new MenuFlyoutItem { Text = "Seiton について" };
+        about.Click += async (_, _) =>
+        {
+            var version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "";
+            await new ContentDialog
+            {
+                Title = "Seiton",
+                Content = $"バージョン {version}\nWinUI 3 製のファイル管理アプリ",
+                CloseButtonText = "閉じる",
+                XamlRoot = Content.XamlRoot,
+            }.ShowAsync();
+        };
+
+        var exit = new MenuFlyoutItem { Text = "終了", KeyboardAcceleratorTextOverride = "Alt+F4" };
+        exit.Click += (_, _) => Close();
+
+        menu.Opening += (_, _) => reopen.IsEnabled = _closedTabs.Count > 0;
+
+        menu.Items.Add(newTab);
+        menu.Items.Add(reopen);
+        menu.Items.Add(newWindow);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(about);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(exit);
         return menu;
     }
 

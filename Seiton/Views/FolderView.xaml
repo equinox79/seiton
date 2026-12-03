@@ -142,8 +142,12 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- ツールバー：戻る／進む／上へ／更新 ＋ アドレスバー -->
-        <Grid Padding="8,6" ColumnSpacing="4">
+        <!-- ツールバー 1 段目：戻る／進む／上へ／更新 ＋ アドレスバー ＋ 検索 -->
+        <Grid Padding="8,6" ColumnSpacing="4" RowSpacing="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -162,7 +166,10 @@
                 <Button Click="Refresh_Click" Style="{StaticResource ToolButtonStyle}" ToolTipService.ToolTip="最新の情報に更新 (F5)">
                     <FontIcon Glyph="&#xE72C;" FontSize="14" />
                 </Button>
-                <AppBarSeparator Padding="2,0" />
+            </StackPanel>
+
+            <!-- 2 段目：新規作成・編集・並べ替え・表示 -->
+            <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="2">
                 <!-- 押すと新しいフォルダー、矢印で新規作成メニュー -->
                 <SplitButton x:Name="NewFolderButton" Click="NewFolder_Click" Height="32" Padding="8,0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="新しいフォルダー (Ctrl+Shift+N)">
                     <FontIcon Glyph="&#xE8F4;" FontSize="14" />
