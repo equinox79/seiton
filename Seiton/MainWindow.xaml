@@ -11,6 +11,8 @@
 
     <TabView
         x:Name="Tabs"
+        HorizontalAlignment="Stretch"
+        VerticalAlignment="Stretch"
         AddTabButtonClick="Tabs_AddTabButtonClick"
         TabCloseRequested="Tabs_TabCloseRequested"
         TabWidthMode="SizeToContent"
