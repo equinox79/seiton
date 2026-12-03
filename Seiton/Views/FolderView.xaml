@@ -69,9 +69,30 @@
                     <FontIcon Glyph="&#xE72C;" FontSize="14" />
                 </Button>
                 <AppBarSeparator Padding="2,0" />
-                <Button x:Name="NewFolderButton" Click="NewFolder_Click" Style="{StaticResource ToolButtonStyle}" ToolTipService.ToolTip="新しいフォルダー (Ctrl+Shift+N)">
+                <!-- 押すと新しいフォルダー、矢印で新規作成メニュー -->
+                <SplitButton x:Name="NewFolderButton" Click="NewFolder_Click" Height="32" Padding="8,0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="新しいフォルダー (Ctrl+Shift+N)">
                     <FontIcon Glyph="&#xE8F4;" FontSize="14" />
-                </Button>
+                    <SplitButton.Flyout>
+                        <MenuFlyout Placement="Bottom">
+                            <MenuFlyoutItem Text="フォルダー" Tag="folder" Click="NewItem_Click" KeyboardAcceleratorTextOverride="Ctrl+Shift+N">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE8F4;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem Text="テキスト ドキュメント" Tag="txt" Click="NewItem_Click">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE8A5;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Text="Markdown ドキュメント" Tag="md" Click="NewItem_Click">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE8A5;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                        </MenuFlyout>
+                    </SplitButton.Flyout>
+                </SplitButton>
                 <AppBarSeparator Padding="2,0" />
                 <Button x:Name="CutButton" Click="Cut_Click" IsEnabled="False" Style="{StaticResource ToolButtonStyle}" ToolTipService.ToolTip="切り取り (Ctrl+X)">
                     <FontIcon Glyph="&#xE8C6;" FontSize="14" />

@@ -1020,25 +1020,47 @@ public sealed partial class FolderView : UserControl
         }
     }
 
-    private async Task NewFolderAsync()
+    private Task NewFolderAsync() => NewItemAsync("folder");
+
+    private void NewItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string kind }) _ = NewItemAsync(kind);
+    }
+
+    /// <summary>新規作成（folder / txt / md）。作ったらそのまま名前の変更に入る。</summary>
+    private async Task NewItemAsync(string kind)
     {
         if (CurrentPath == ComputerPath || ShellNamespace.IsShellPath(CurrentPath)) return;
 
-        var name = "新しいフォルダー";
+        var (baseName, extension, what) = kind switch
+        {
+            "txt" => ("新しいテキスト ドキュメント", ".txt", "テキスト ドキュメント"),
+            "md" => ("新しい Markdown ドキュメント", ".md", "Markdown ドキュメント"),
+            _ => ("新しいフォルダー", "", "フォルダー"),
+        };
+
+        var name = baseName + extension;
         for (var n = 2; Path.Exists(Path.Combine(CurrentPath, name)); n++)
         {
-            name = $"新しいフォルダー ({n})";
+            name = $"{baseName} ({n}){extension}";
         }
 
         var path = Path.Combine(CurrentPath, name);
         try
         {
-            Directory.CreateDirectory(path);
-            FileOperations.RecordCreatedFolder(path);
+            if (kind == "folder")
+            {
+                Directory.CreateDirectory(path);
+            }
+            else
+            {
+                using (new FileStream(path, FileMode.CreateNew, FileAccess.Write)) { }
+            }
+            FileOperations.RecordCreated(path, $"{what}の作成");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            StatusText.Text = $"フォルダーを作成できません: {ex.Message}";
+            StatusText.Text = $"{what}を作成できません: {ex.Message}";
             return;
         }
 
@@ -1687,7 +1709,7 @@ public sealed partial class FolderView : UserControl
     private void Forward_Click(object sender, RoutedEventArgs e) => GoForward();
     private void Up_Click(object sender, RoutedEventArgs e) => GoUp();
     private void Refresh_Click(object sender, RoutedEventArgs e) => _ = LoadAsync();
-    private void NewFolder_Click(object sender, RoutedEventArgs e) => _ = NewFolderAsync();
+    private void NewFolder_Click(SplitButton sender, SplitButtonClickEventArgs e) => _ = NewFolderAsync();
 
     private void Back_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { GoBack(); a.Handled = true; }
     private void Forward_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { GoForward(); a.Handled = true; }

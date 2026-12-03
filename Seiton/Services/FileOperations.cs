@@ -107,9 +107,9 @@ internal static class FileOperations
         }
     }
 
-    /// <summary>アプリ側で作ったフォルダーを、元に戻せるように記録する。</summary>
-    public static void RecordCreatedFolder(string path) =>
-        Push("フォルダーの作成", o => DeleteToRecycleBinAsync(o, new[] { path }));
+    /// <summary>アプリ側で作ったフォルダー・ファイルを、元に戻せる（ごみ箱へ送る）ように記録する。</summary>
+    public static void RecordCreated(string path, string label) =>
+        Push(label, o => DeleteToRecycleBinAsync(o, new[] { path }));
 
     // ---- 元に戻す（このアプリで行ったコピー・移動・名前変更・フォルダー作成） ----
     // シェル（エクスプローラー）の取り消し記録は外から呼べないため、自前の履歴を持つ。
