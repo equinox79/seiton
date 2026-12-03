@@ -179,7 +179,8 @@ public sealed partial class MainWindow : Window
     /// <summary>左上のアイコンを押したときのメニュー。</summary>
     private MenuFlyout BuildAppMenu()
     {
-        var menu = new MenuFlyout();
+        // アイコンの真下に、左端をそろえて出す
+        var menu = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft };
 
         var newTab = new MenuFlyoutItem { Text = "新しいタブ", KeyboardAcceleratorTextOverride = "Ctrl+T" };
         newTab.Click += (_, _) => AddTab(FolderView.ComputerPath);
