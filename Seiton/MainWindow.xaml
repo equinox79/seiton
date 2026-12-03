@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="Seiton.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Seiton">
+
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <TabView
+        x:Name="Tabs"
+        AddTabButtonClick="Tabs_AddTabButtonClick"
+        TabCloseRequested="Tabs_TabCloseRequested"
+        TabWidthMode="SizeToContent"
+        IsAddTabButtonVisible="True">
+        <TabView.TabStripFooter>
+            <!-- タイトルバーとしてドラッグできる領域 -->
+            <Grid x:Name="DragRegion" MinWidth="120" Background="Transparent" />
+        </TabView.TabStripFooter>
+        <TabView.KeyboardAccelerators>
+            <KeyboardAccelerator Key="T" Modifiers="Control" Invoked="NewTab_Invoked" />
+            <KeyboardAccelerator Key="W" Modifiers="Control" Invoked="CloseTab_Invoked" />
+        </TabView.KeyboardAccelerators>
+    </TabView>
+</Window>

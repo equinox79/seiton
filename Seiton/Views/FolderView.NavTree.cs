@@ -1,0 +1,420 @@
+﻿using System.Collections.ObjectModel;
+using System.Runtime.InteropServices;
+using Microsoft.UI;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Seiton.Models;
+using Seiton.Services;
+using Windows.Foundation;
+using Windows.System;
+using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority;
+
+namespace Seiton.Views;
+
+/// <summary>ナビゲーションペインのフォルダーツリー。</summary>
+public sealed partial class FolderView
+{
+    private const double TreeIconSize = 16;
+
+    private readonly ObservableCollection<NavNode> _navRoots = new();
+    private NavNode? _computerNode;
+    private bool _navTreeBuilt;
+    private int _treeSyncVersion;
+    private readonly Dictionary<NavNode, Task> _nodeLoads = new();
+
+    private static bool SamePath(string a, string b) => string.Equals(
+        Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b), StringComparison.OrdinalIgnoreCase);
+
+    private void FolderView_Loaded(object sender, RoutedEventArgs e)
+    {
+        // タブの切り替えでも Loaded が来るので 1 回だけ作る（アイコンの拡大率が分かってから）
+        if (_navTreeBuilt) return;
+        _navTreeBuilt = true;
+
+        foreach (var (name, path) in FileSystemService.GetQuickAccessFolders())
+        {
+            var node = new NavNode { Name = name, Path = path, Kind = NavNodeKind.QuickAccess };
+            _navRoots.Add(node);
+            _ = CheckHasChildrenAsync(node);
+        }
+        _computerNode = new NavNode { Name = "PC", Path = ComputerPath, Kind = NavNodeKind.Computer };
+        _navRoots.Add(_computerNode);
+        NavTree.ItemsSource = _navRoots;
+
+        foreach (var node in _navRoots) LoadNodeIcon(node);
+        _ = SyncTreeAsync(CurrentPath);
+    }
+
+    private async Task CheckHasChildrenAsync(NavNode node)
+    {
+        var has = await Task.Run(() => FileSystemService.HasSubfolders(node.Path));
+        if (!node.ChildrenLoaded) node.HasUnrealizedChildren = has;
+    }
+
+    // ---- 子の読み込み ----
+
+    /// <summary>まだ読み込んでいなければ子を読み込む（読み込み中なら完了を待つ）。</summary>
+    private Task EnsureChildrenAsync(NavNode node)
+    {
+        if (_nodeLoads.TryGetValue(node, out var running)) return running;
+        return node.ChildrenLoaded ? Task.CompletedTask : LoadChildrenAsync(node);
+    }
+
+    private Task LoadChildrenAsync(NavNode node)
+    {
+        if (_nodeLoads.TryGetValue(node, out var running)) return running;
+        var task = LoadChildrenCoreAsync(node);
+        if (!task.IsCompleted) _nodeLoads[node] = task;
+        return task;
+    }
+
+    private async Task LoadChildrenCoreAsync(NavNode node)
+    {
+        try
+        {
+            List<NavNode> fresh;
+            if (node.Kind == NavNodeKind.Computer)
+            {
+                var drives = await Task.Run(FileSystemService.EnumerateDrives);
+                fresh = drives.Select(d => new NavNode
+                {
+                    Name = d.Name,
+                    Path = d.FullPath,
+                    Kind = NavNodeKind.Drive,
+                    // 切断されたネットワークドライブ等で待たされないよう、ドライブの中は展開するまで調べない
+                }).ToList();
+
+                // ドライブの後ろに、スマホ（ポータブル デバイス）やネットワークの場所など PC 直下のその他の項目を並べる
+                fresh.AddRange(await LoadShellChildrenAsync(ShellNamespace.ComputerFolder, node, skipDrives: true));
+            }
+            else if (ShellNamespace.IsShellPath(node.Path))
+            {
+                fresh = await LoadShellChildrenAsync(node.Path, node, skipDrives: false);
+            }
+            else
+            {
+                List<FileSystemService.SubfolderInfo> subfolders;
+                try
+                {
+                    subfolders = await Task.Run(() => FileSystemService.EnumerateSubfolders(node.Path, CancellationToken.None));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+                {
+                    subfolders = new();
+                }
+                fresh = subfolders.Select(s => new NavNode
+                {
+                    Name = s.Name,
+                    Path = s.Path,
+                    Kind = NavNodeKind.Folder,
+                    HasUnrealizedChildren = s.HasSubfolders,
+                }).ToList();
+            }
+
+            ApplyNodeDiff(node, fresh);
+            node.ChildrenLoaded = true;
+            node.HasUnrealizedChildren = false; // 子はすべて揃った（0 件なら ▶ が消える）
+        }
+        finally
+        {
+            _nodeLoads.Remove(node);
+        }
+    }
+
+    /// <summary>シェルの名前空間のフォルダーの子（フォルダーのみ）をノードにする。読めない場所は空にする。</summary>
+    private static async Task<List<NavNode>> LoadShellChildrenAsync(string parsingName, NavNode parent, bool skipDrives)
+    {
+        try
+        {
+            var entries = await ShellNamespace.EnumerateAsync(parsingName, foldersOnly: true, CancellationToken.None);
+            return entries
+                .Where(e => !(skipDrives && e.IsDriveRoot))
+                .Select(e => new NavNode
+                {
+                    Name = e.Name,
+                    Path = e.Path,
+                    Kind = NavNodeKind.Folder,
+                    HasUnrealizedChildren = true, // スマホなどは中を調べるのが遅いので、展開するまで調べない
+                    // PC 直下の項目（ネットワークの場所など）は専用のアイコンを持つので、解析名から取る
+                    IconPath = parent.Kind == NavNodeKind.Computer ? e.ParsingName : null,
+                })
+                .ToList();
+        }
+        catch (Exception ex) when (ex is IOException or COMException or UnauthorizedAccessException)
+        {
+            return new List<NavNode>();
+        }
+    }
+
+    /// <summary>展開状態や読み込み済みの孫を保ったまま、子の増減だけを反映する。</summary>
+    private void ApplyNodeDiff(NavNode parent, List<NavNode> fresh)
+    {
+        var current = parent.Children;
+        var freshPaths = new HashSet<string>(fresh.Select(f => f.Path), StringComparer.OrdinalIgnoreCase);
+        for (var i = current.Count - 1; i >= 0; i--)
+        {
+            if (!freshPaths.Contains(current[i].Path)) current.RemoveAt(i);
+        }
+
+        for (var i = 0; i < fresh.Count; i++)
+        {
+            var item = fresh[i];
+            var existing = -1;
+            for (var j = i; j < current.Count; j++)
+            {
+                if (SamePath(current[j].Path, item.Path))
+                {
+                    existing = j;
+                    break;
+                }
+            }
+
+            if (existing >= 0)
+            {
+                // 既存ノードを使い続ける（サブフォルダーの有無だけ更新）
+                var old = current[existing];
+                if (!old.ChildrenLoaded) old.HasUnrealizedChildren = item.HasUnrealizedChildren;
+                if (existing != i) current.Move(existing, i);
+                continue;
+            }
+
+            item.Parent = parent;
+            current.Insert(i, item);
+            LoadNodeIcon(item);
+        }
+    }
+
+    private async void LoadNodeIcon(NavNode node)
+    {
+        if (node.IconRequested) return;
+        node.IconRequested = true;
+
+        var scale = XamlRoot?.RasterizationScale ?? 1.0;
+        var pixelSize = (int)Math.Round(TreeIconSize * scale);
+        var path = node.Kind == NavNodeKind.Computer ? ShellContextMenu.ComputerFolder : node.IconPath ?? node.Path;
+        var kind = node.Kind == NavNodeKind.Drive || node.Kind == NavNodeKind.Computer ? FileItemKind.Drive : FileItemKind.Folder;
+        var icon = await IconProvider.GetAsync(new FileItem { Name = node.Name, FullPath = path, Kind = kind }, pixelSize);
+        if (icon is not null) node.Icon = icon;
+    }
+
+    private void NavTree_Expanding(TreeView sender, TreeViewExpandingEventArgs args)
+    {
+        if (args.Item is not NavNode node) return;
+        // 毎回読み直してフォルダーの増減を拾う（読み込み済みならその間も今の子を表示したまま）
+        _ = LoadChildrenAsync(node);
+    }
+
+    private void NavTree_ItemInvoked(TreeView sender, TreeViewItemInvokedEventArgs args)
+    {
+        if (args.InvokedItem is NavNode node && !SamePath(node.Path, CurrentPath)) Navigate(node.Path);
+    }
+
+    // ---- 表示中のフォルダーとの同期 ----
+
+    /// <summary>表示中のフォルダーまでツリーを展開して選択する（エクスプローラーと同じ）。</summary>
+    private async Task SyncTreeAsync(string path)
+    {
+        if (!_navTreeBuilt || _computerNode is null) return;
+        var version = ++_treeSyncVersion;
+
+        NavNode? target = _navRoots.FirstOrDefault(n => n.Kind == NavNodeKind.QuickAccess && SamePath(n.Path, path));
+        if (target is null && path == ComputerPath) target = _computerNode;
+
+        if (target is null)
+        {
+            // PC → ドライブ → 各階層 と順に開く
+            var node = _computerNode;
+            await EnsureChildrenAsync(node);
+            if (version != _treeSyncVersion) return;
+
+            if (ShellNamespace.IsShellPath(path))
+            {
+                // スマホなどファイルパスを持たない場所：シェルが教える親子の経路を順に辿る
+                List<(string Name, string Path)> ancestry;
+                try
+                {
+                    ancestry = await ShellNamespace.GetAncestryAsync(path);
+                }
+                catch (Exception ex) when (ex is IOException or COMException)
+                {
+                    ancestry = new();
+                }
+                node.IsExpanded = true;
+                foreach (var (_, ancestorPath) in ancestry)
+                {
+                    await EnsureChildrenAsync(node);
+                    if (version != _treeSyncVersion) return;
+                    var child = node.Children.FirstOrDefault(c => SamePath(c.Path, ancestorPath));
+                    if (child is null) break;
+                    node.IsExpanded = true;
+                    node = child;
+                }
+                if (node != _computerNode) target = node;
+            }
+            else
+            {
+                var root = Path.GetPathRoot(path) ?? "";
+                var start = node.Children.FirstOrDefault(c => c.Kind == NavNodeKind.Drive && SamePath(c.Path, root));
+                var current = root;
+                // ドライブ文字を持たない場所（ネットワークの場所など）は、PC 直下のその項目から辿る
+                start ??= node.Children.FirstOrDefault(c => c.Kind != NavNodeKind.Drive && !ShellNamespace.IsShellPath(c.Path) &&
+                    (SamePath(c.Path, path) || path.StartsWith(Path.TrimEndingDirectorySeparator(c.Path) + "\\", StringComparison.OrdinalIgnoreCase)));
+                if (start is not null && start.Kind != NavNodeKind.Drive) current = start.Path;
+
+                if (start is not null)
+                {
+                    node.IsExpanded = true;
+                    node = start;
+                    foreach (var segment in path[Math.Min(current.Length, path.Length)..].Split('\\', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        current = Path.Combine(current, segment);
+                        await EnsureChildrenAsync(node);
+                        if (version != _treeSyncVersion) return;
+
+                        var child = node.Children.FirstOrDefault(c => SamePath(c.Path, current));
+                        if (child is null) break; // 隠しフォルダー等ツリーに出ないもの：一番近い親を選ぶ
+                        node.IsExpanded = true;
+                        node = child;
+                    }
+                    target = node;
+                }
+            }
+        }
+
+        if (target is null) return;
+
+        // 展開した子がツリー内部の一覧に並ぶまで少し待つ（画面外の行はまだ作られていないこともある）
+        var list = FindDescendant<ListView>(NavTree);
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            if (version != _treeSyncVersion) return;
+            // 内部の一覧の項目はデータ（NavNode）そのものか、それを包む TreeViewNode
+            var listItem = list?.Items.FirstOrDefault(i => ReferenceEquals(i, target) || i is TreeViewNode n && ReferenceEquals(n.Content, target));
+            if (listItem is not null)
+            {
+                NavTree.SelectedItem = target;
+                // 子を追加した直後はスクロール範囲がまだ広がっていないので、レイアウト後にもう一度寄せる
+                list!.ScrollIntoView(listItem);
+                await Task.Delay(150);
+                if (version != _treeSyncVersion) return;
+                list.ScrollIntoView(listItem);
+                if (NavTree.ContainerFromItem(target) is UIElement container)
+                {
+                    container.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+                }
+                return;
+            }
+            await Task.Delay(50);
+        }
+    }
+
+    /// <summary>フォルダーの中身が変わったとき、ツリーで展開済みの同じフォルダーにも反映する。</summary>
+    private void RefreshTreeNodes(string path)
+    {
+        if (!_navTreeBuilt || path == ComputerPath) return;
+        foreach (var node in LoadedNodes(_navRoots).Where(n => SamePath(n.Path, path)).ToList())
+        {
+            _ = LoadChildrenAsync(node);
+        }
+    }
+
+    private static IEnumerable<NavNode> LoadedNodes(IEnumerable<NavNode> nodes)
+    {
+        foreach (var node in nodes)
+        {
+            if (!node.ChildrenLoaded) continue;
+            yield return node;
+            foreach (var child in LoadedNodes(node.Children)) yield return child;
+        }
+    }
+
+    // ---- 右クリックメニュー ----
+
+    private void NavTree_ContextRequested(UIElement sender, ContextRequestedEventArgs args)
+    {
+        args.Handled = true;
+        var root = XamlRoot?.Content;
+        if (root is null) return;
+
+        var container = FindAncestor<TreeViewItem>(args.OriginalSource as DependencyObject);
+        Point position;
+        if (args.TryGetPosition(root, out var p))
+        {
+            position = p;
+        }
+        else
+        {
+            // キーボード（アプリケーションキー / Shift+F10）：選択中の行の下に出す
+            container ??= NavTree.SelectedItem is null ? null : NavTree.ContainerFromItem(NavTree.SelectedItem) as TreeViewItem;
+            if (container is null) return;
+            position = container.TransformToVisual(root).TransformPoint(new Point(32, container.ActualSize.Y));
+        }
+        if (container?.DataContext is not NavNode node) return;
+
+        var screen = ToScreen(Hwnd, position, XamlRoot!.RasterizationScale);
+        var extended = IsKeyDown(VirtualKey.Shift);
+        var path = node.Kind == NavNodeKind.Computer ? ShellContextMenu.ComputerFolder : node.Path;
+        ShellContextMenu.ShowForItems(Hwnd, [path], screen.X, screen.Y, extended, verb =>
+        {
+            // 「開く」はこのタブで開く。名前の変更はツリーでは未対応なので一覧側で行う
+            if (verb.Equals("open", StringComparison.OrdinalIgnoreCase) || verb.Equals("explore", StringComparison.OrdinalIgnoreCase))
+            {
+                Navigate(node.Path);
+                return true;
+            }
+            if (verb.Equals("rename", StringComparison.OrdinalIgnoreCase))
+            {
+                RenameFromTree(node);
+                return true;
+            }
+            return false;
+        });
+    }
+
+    /// <summary>ツリーから名前の変更：親フォルダーを開いて一覧の中で編集する。</summary>
+    private void RenameFromTree(NavNode node)
+    {
+        if (node.Kind is NavNodeKind.Computer or NavNodeKind.Drive || ShellNamespace.IsShellPath(node.Path) || node.Parent?.Kind == NavNodeKind.Computer) return;
+        var parent = Path.GetDirectoryName(node.Path);
+        if (parent is null) return;
+
+        if (!SamePath(parent, CurrentPath))
+        {
+            _pendingRename = node.Path;
+            Navigate(parent);
+            return;
+        }
+        if (_items.FirstOrDefault(i => SamePath(i.FullPath, node.Path)) is FileItem item)
+        {
+            SelectOnly(item);
+            BeginRename(item);
+        }
+    }
+
+    private string? _pendingRename; // 親フォルダーを読み込んだ後に名前の変更を始める項目
+
+    private static T? FindAncestor<T>(DependencyObject? element) where T : DependencyObject
+    {
+        for (; element is not null; element = VisualTreeHelper.GetParent(element))
+        {
+            if (element is T match) return match;
+        }
+        return null;
+    }
+
+    /// <summary>ツリー上のドロップ先（ポインター位置の行）。</summary>
+    private (string Path, string Name)? GetTreeDropTarget(DragEventArgs e)
+    {
+        if (XamlRoot?.Content is not UIElement root) return null;
+        var point = e.GetPosition(root);
+        var node = VisualTreeHelper.FindElementsInHostCoordinates(point, NavTree)
+            .OfType<TreeViewItem>()
+            .Select(c => c.DataContext as NavNode)
+            .FirstOrDefault(n => n is not null);
+        if (node is null || node.Kind == NavNodeKind.Computer) return null;
+        return (node.Path, node.Name);
+    }
+}

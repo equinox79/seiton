@@ -1,0 +1,97 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
+
+namespace Seiton.Models;
+
+public enum NavNodeKind
+{
+    QuickAccess, // ホーム・デスクトップなど（ルートに並べるショートカット）
+    Computer,    // PC
+    Drive,
+    Folder,
+}
+
+/// <summary>ナビゲーションペインのツリーの 1 ノード。子は展開したときに初めて読み込む。</summary>
+public sealed class NavNode : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private void Raise(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+
+    public required string Name { get; init; }
+
+    /// <summary>フォルダーのパス。PC は空文字列（FolderView.ComputerPath）。</summary>
+    public required string Path { get; init; }
+
+    public required NavNodeKind Kind { get; init; }
+
+    public NavNode? Parent { get; set; }
+
+    public ObservableCollection<NavNode> Children { get; } = new();
+
+    /// <summary>子を一度でも読み込んだか。</summary>
+    public bool ChildrenLoaded { get; set; }
+
+    private bool _hasUnrealizedChildren = true;
+
+    /// <summary>まだ読み込んでいない子があるか（展開ボタン ▶ を出すかどうか）。</summary>
+    public bool HasUnrealizedChildren
+    {
+        get => _hasUnrealizedChildren;
+        set
+        {
+            if (_hasUnrealizedChildren == value) return;
+            _hasUnrealizedChildren = value;
+            Raise(nameof(HasUnrealizedChildren));
+        }
+    }
+
+    private bool _isExpanded;
+
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        set
+        {
+            if (_isExpanded == value) return;
+            _isExpanded = value;
+            Raise(nameof(IsExpanded));
+        }
+    }
+
+    private ImageSource? _icon;
+
+    public ImageSource? Icon
+    {
+        get => _icon;
+        set
+        {
+            _icon = value;
+            Raise(nameof(Icon));
+            Raise(nameof(GlyphVisibility));
+        }
+    }
+
+    public bool IconRequested { get; set; }
+
+    /// <summary>アイコンを取るパス（ネットワークの場所など、Path と別の項目から取りたいとき）。</summary>
+    public string? IconPath { get; init; }
+
+    public bool IsHidden { get; init; }
+
+    public double IconOpacity => IsHidden ? 0.5 : 1.0;
+
+    public string Glyph => Kind switch
+    {
+        NavNodeKind.Computer => "",
+        NavNodeKind.Drive => "",
+        _ => "",
+    };
+
+    /// <summary>アイコン取得前（または失敗時）は代わりのフォントアイコンを出す。</summary>
+    public Visibility GlyphVisibility => _icon is null ? Visibility.Visible : Visibility.Collapsed;
+
+    public override string ToString() => Name;
+}

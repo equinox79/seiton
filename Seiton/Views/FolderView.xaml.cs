@@ -1,0 +1,1581 @@
+﻿using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Text;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Seiton.Models;
+using Seiton.Services;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.ApplicationModel.DataTransfer.DragDrop;
+using Windows.Foundation;
+using Windows.Storage;
+using Windows.System;
+using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority;
+using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
+
+namespace Seiton.Views;
+
+/// <summary>1 タブ分のフォルダー表示（ツールバー・ナビゲーションペイン・一覧）。</summary>
+public sealed partial class FolderView : UserControl
+{
+    /// <summary>「PC」（ドライブ一覧）を表す特別なパス。</summary>
+    public const string ComputerPath = "";
+
+    private readonly Stack<string> _back = new();
+    private readonly Stack<string> _forward = new();
+    private CancellationTokenSource? _loadCts;
+    private ObservableCollection<FileItem> _items = new();
+    private bool _hasNavigated;
+    private FileSystemWatcher? _watcher;
+    private readonly DispatcherQueueTimer _refreshTimer;
+    private CancellationTokenSource _thumbnailCts = new();
+
+    // ---- 表示モード ----
+
+    private enum ViewMode
+    {
+        Details,
+        Large,
+    }
+
+    private ViewMode _viewMode;
+
+    /// <summary>いま表示している一覧（詳細＝ListView、大アイコン＝GridView）。</summary>
+    private ListViewBase ActiveList => _viewMode == ViewMode.Details ? FileList : FileGrid;
+
+    private void SetViewMode(ViewMode mode)
+    {
+        if (mode == _viewMode) return;
+
+        // 選択を引き継ぐ
+        var selected = ActiveList.SelectedItems.OfType<FileItem>().ToList();
+        var hadFocus = FocusManager.GetFocusedElement(XamlRoot) is DependencyObject focused && IsInside(focused, ActiveList);
+
+        _viewMode = mode;
+        AppSettings.Current.ViewMode = mode.ToString(); // 新しいタブ・次回起動に引き継ぐ
+        AppSettings.Current.Save();
+        ApplyViewMode();
+
+        ActiveList.SelectedItems.Clear();
+        foreach (var item in selected) ActiveList.SelectedItems.Add(item);
+        if (selected.Count > 0) ActiveList.ScrollIntoView(selected[0]);
+        if (hadFocus) ActiveList.Focus(FocusState.Programmatic);
+    }
+
+    private void ApplyViewMode()
+    {
+        var details = _viewMode == ViewMode.Details;
+        FileList.Visibility = details ? Visibility.Visible : Visibility.Collapsed;
+        ColumnHeader.Visibility = details ? Visibility.Visible : Visibility.Collapsed;
+        FileGrid.Visibility = details ? Visibility.Collapsed : Visibility.Visible;
+        ViewButtonIcon.Glyph = details ? "" : "";
+        ViewDetailsItem.IsChecked = details;
+        ViewLargeItem.IsChecked = !details;
+    }
+
+    private static bool IsInside(DependencyObject element, DependencyObject ancestor)
+    {
+        for (var e = element; e is not null; e = VisualTreeHelper.GetParent(e))
+        {
+            if (e == ancestor) return true;
+        }
+        return false;
+    }
+
+    private void ViewMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string tag } && Enum.TryParse<ViewMode>(tag, out var mode)) SetViewMode(mode);
+    }
+
+    private void ViewLarge_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { SetViewMode(ViewMode.Large); a.Handled = true; }
+    private void ViewDetails_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { SetViewMode(ViewMode.Details); a.Handled = true; }
+
+    // ---- 並べ替え ----
+
+    private enum SortColumn
+    {
+        Name,
+        Modified,
+        Type,
+        Size,
+    }
+
+    private SortColumn _sortColumn = SortColumn.Name;
+    private bool _sortDescending;
+
+    /// <summary>フォルダー（ドライブ）を常に先に並べ、それぞれを指定の列で並べる。同じ値なら名前の自然順。</summary>
+    private List<FileItem> Sort(IEnumerable<FileItem> items)
+    {
+        var list = items.ToList();
+        list.Sort(CompareItems);
+        return list;
+    }
+
+    private int CompareItems(FileItem a, FileItem b)
+    {
+        if (a.IsContainer != b.IsContainer) return a.IsContainer ? -1 : 1;
+
+        var result = _sortColumn switch
+        {
+            SortColumn.Modified => Nullable.Compare(a.Modified, b.Modified),
+            SortColumn.Type => string.Compare(a.TypeName, b.TypeName, StringComparison.CurrentCultureIgnoreCase),
+            SortColumn.Size => Nullable.Compare(a.Size, b.Size),
+            _ => 0,
+        };
+        if (result == 0) result = NativeMethods.LogicalComparer.Compare(a.Name, b.Name);
+        return _sortDescending ? -result : result;
+    }
+
+    private void SortHeader_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string tag } || !Enum.TryParse<SortColumn>(tag, out var column)) return;
+
+        if (column == _sortColumn)
+        {
+            _sortDescending = !_sortDescending;
+        }
+        else
+        {
+            _sortColumn = column;
+            // 日時・サイズは「新しい順／大きい順」から始めるほうが使いやすい
+            _sortDescending = column is SortColumn.Modified or SortColumn.Size;
+        }
+
+        UpdateSortIcons();
+        ApplyDiff(_items, Sort(_items));
+        AppSettings.Current.SortColumn = _sortColumn.ToString();
+        AppSettings.Current.SortDescending = _sortDescending;
+        AppSettings.Current.Save(); // 並び替えのみ（選択とスクロール位置を保つ）
+    }
+
+    private void UpdateSortIcons()
+    {
+        var icons = new Dictionary<SortColumn, FontIcon>
+        {
+            [SortColumn.Name] = SortIconName,
+            [SortColumn.Modified] = SortIconModified,
+            [SortColumn.Type] = SortIconType,
+            [SortColumn.Size] = SortIconSize,
+        };
+        foreach (var (column, icon) in icons)
+        {
+            icon.Visibility = column == _sortColumn ? Visibility.Visible : Visibility.Collapsed;
+            icon.Glyph = _sortDescending ? "" : "";
+        }
+    }
+
+    public string CurrentPath { get; private set; } = ComputerPath;
+
+    public event EventHandler<string>? TitleChanged;
+
+    public FolderView()
+    {
+        InitializeComponent();
+        Loaded += FolderView_Loaded;
+
+        // 変更通知はまとめて来るので、少し待ってから 1 回だけ再列挙する
+        _refreshTimer = DispatcherQueue.CreateTimer();
+        _refreshTimer.Interval = TimeSpan.FromMilliseconds(250);
+        _refreshTimer.IsRepeating = false;
+        _refreshTimer.Tick += (_, _) => _ = RefreshInPlaceAsync();
+
+        // 表示・並べ替えは前回の設定を引き継ぐ
+        var settings = AppSettings.Current;
+        _viewMode = Enum.TryParse<ViewMode>(settings.ViewMode, out var mode) ? mode : ViewMode.Details;
+        _sortColumn = Enum.TryParse<SortColumn>(settings.SortColumn, out var column) ? column : SortColumn.Name;
+        _sortDescending = settings.SortDescending;
+        _previewVisible = settings.PreviewPane;
+        ApplyPreviewVisibility();
+        ApplyViewMode();
+        UpdateSortIcons();
+    }
+
+    /// <summary>タブを閉じるときに呼ぶ。</summary>
+    public void Close()
+    {
+        _loadCts?.Cancel();
+        _thumbnailCts.Cancel();
+        _refreshTimer.Stop();
+        StopWatching();
+    }
+
+    // ---- フォルダーの変更監視 ----
+
+    private void StartWatching(string path)
+    {
+        StopWatching();
+        if (path == ComputerPath || ShellNamespace.IsShellPath(path)) return;
+
+        try
+        {
+            var watcher = new FileSystemWatcher(path)
+            {
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size,
+                IncludeSubdirectories = false,
+                InternalBufferSize = 64 * 1024,
+            };
+            FileSystemEventHandler changed = (_, _) => ScheduleRefresh();
+            watcher.Created += changed;
+            watcher.Deleted += changed;
+            watcher.Changed += changed;
+            watcher.Renamed += (_, _) => ScheduleRefresh();
+            watcher.Error += (_, _) => ScheduleRefresh();
+            watcher.EnableRaisingEvents = true;
+            _watcher = watcher;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            // 監視できない場所（一部のネットワークドライブ等）は手動更新のみ
+        }
+    }
+
+    private void StopWatching()
+    {
+        _watcher?.Dispose();
+        _watcher = null;
+    }
+
+    private void ScheduleRefresh() => DispatcherQueue.TryEnqueue(() =>
+    {
+        _refreshTimer.Stop();
+        _refreshTimer.Start();
+    });
+
+    /// <summary>スクロール位置や選択を保ったまま、差分だけ一覧に反映する。</summary>
+    private async Task RefreshInPlaceAsync()
+    {
+        var path = CurrentPath;
+        if (path == ComputerPath || ShellNamespace.IsShellPath(path)) return;
+
+        List<FileItem> fresh;
+        try
+        {
+            fresh = await Task.Run(() => FileSystemService.EnumerateFolder(path, CancellationToken.None));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 表示中のフォルダー自体が消された
+            if (!Directory.Exists(path)) GoUp();
+            return;
+        }
+        if (path != CurrentPath) return;
+
+        RefreshTreeNodes(path);
+        if (_searchMode) return; // 検索結果の表示中はフォルダーの内容で上書きしない
+
+        _allItems = fresh;
+        ApplyDiff(_items, Sort(Filter(fresh)));
+        if (_pendingSelect is string select &&
+            _items.FirstOrDefault(i => string.Equals(i.FullPath, select, StringComparison.OrdinalIgnoreCase)) is FileItem match)
+        {
+            _pendingSelect = null;
+            SelectOnly(match);
+        }
+        UpdateEmptyText();
+        UpdateStatus();
+    }
+
+    private void UpdateEmptyText()
+    {
+        EmptyText.Text = _filter.Length > 0 ? "検索条件に一致する項目はありません。" : "このフォルダーは空です。";
+        EmptyText.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static void ApplyDiff(ObservableCollection<FileItem> current, List<FileItem> fresh)
+    {
+        var freshPaths = new HashSet<string>(fresh.Select(f => f.FullPath), StringComparer.OrdinalIgnoreCase);
+        for (var i = current.Count - 1; i >= 0; i--)
+        {
+            if (!freshPaths.Contains(current[i].FullPath)) current.RemoveAt(i);
+        }
+
+        for (var i = 0; i < fresh.Count; i++)
+        {
+            var item = fresh[i];
+            if (i < current.Count && string.Equals(current[i].FullPath, item.FullPath, StringComparison.OrdinalIgnoreCase))
+            {
+                var old = current[i];
+                if (old.Modified != item.Modified || old.Size != item.Size || old.Name != item.Name || old.IsHidden != item.IsHidden)
+                {
+                    current[i] = item;
+                }
+                continue;
+            }
+
+            var existing = -1;
+            for (var j = i + 1; j < current.Count; j++)
+            {
+                if (string.Equals(current[j].FullPath, item.FullPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    existing = j;
+                    break;
+                }
+            }
+            if (existing >= 0)
+            {
+                current.Move(existing, i);
+            }
+            else
+            {
+                current.Insert(i, item);
+            }
+        }
+    }
+
+    // ---- ナビゲーション ----
+
+    public void Navigate(string path) => NavigateCore(path, addHistory: true);
+
+    private void NavigateCore(string path, bool addHistory)
+    {
+        path = NormalizePath(path);
+        if (addHistory && _hasNavigated && !string.Equals(path, CurrentPath, StringComparison.OrdinalIgnoreCase))
+        {
+            _back.Push(CurrentPath);
+            _forward.Clear();
+        }
+        _hasNavigated = true;
+        CurrentPath = path;
+        ResetSearch();
+        _ = LoadAsync();
+    }
+
+    private void GoBack()
+    {
+        if (_back.Count == 0) return;
+        _forward.Push(CurrentPath);
+        NavigateCore(_back.Pop(), addHistory: false);
+    }
+
+    private void GoForward()
+    {
+        if (_forward.Count == 0) return;
+        _back.Push(CurrentPath);
+        NavigateCore(_forward.Pop(), addHistory: false);
+    }
+
+    private void GoUp()
+    {
+        if (CurrentPath == ComputerPath) return;
+        if (ShellNamespace.IsShellPath(CurrentPath))
+        {
+            Navigate(_shellParent ?? ComputerPath);
+            return;
+        }
+        Navigate(IsRoot(CurrentPath) ? ComputerPath : Path.GetDirectoryName(CurrentPath) ?? ComputerPath);
+    }
+
+    private static bool IsRoot(string path) =>
+        !ShellNamespace.IsShellPath(path) && string.Equals(Path.GetPathRoot(path)?.TrimEnd('\\'), path.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+
+    private static string NormalizePath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return ComputerPath;
+        if (ShellNamespace.IsShellPath(path)) return path; // スマホ等の解析名はそのまま
+        var full = Path.GetFullPath(path);
+        return IsRoot(full) ? Path.GetPathRoot(full)! : full.TrimEnd('\\');
+    }
+
+    // ---- 読み込み ----
+
+    private async Task LoadAsync()
+    {
+        _loadCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _loadCts = cts;
+        var path = CurrentPath;
+
+        // 前のフォルダーのサムネイル取得待ちは捨てる
+        _thumbnailCts.Cancel();
+        _thumbnailCts = new CancellationTokenSource();
+
+        UpdateChrome();
+        _ = SyncTreeAsync(path);
+        LoadingRing.IsActive = true;
+        EmptyText.Visibility = Visibility.Collapsed;
+        StatusText.Text = "読み込み中…";
+
+        try
+        {
+            List<FileItem> items;
+            if (path == ComputerPath)
+            {
+                items = await LoadComputerItemsAsync(cts.Token);
+            }
+            else if (ShellNamespace.IsShellPath(path))
+            {
+                items = await LoadShellItemsAsync(path, cts.Token);
+            }
+            else
+            {
+                items = await Task.Run(() => FileSystemService.EnumerateFolder(path, cts.Token), cts.Token);
+            }
+
+            if (cts.IsCancellationRequested) return;
+            _allItems = items;
+            SetItems(Sort(Filter(items)));
+            StartWatching(path);
+            UpdateEmptyText();
+            UpdateStatus();
+            if (_pendingRename is string rename)
+            {
+                _pendingRename = null;
+                if (_items.FirstOrDefault(i => string.Equals(i.FullPath, rename, StringComparison.OrdinalIgnoreCase)) is FileItem renameItem)
+                {
+                    SelectOnly(renameItem);
+                    BeginRename(renameItem);
+                }
+            }
+            _ = UpdatePreviewAsync(); // 未選択時はフォルダーの情報を出す
+        }
+        catch (OperationCanceledException)
+        {
+            // 別のフォルダーへ移動した
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Runtime.InteropServices.COMException)
+        {
+            if (cts.IsCancellationRequested) return;
+            _allItems = new();
+            SetItems(new List<FileItem>());
+            StopWatching();
+            StatusText.Text = $"開けません: {ex.Message}";
+        }
+        finally
+        {
+            if (!cts.IsCancellationRequested) LoadingRing.IsActive = false;
+        }
+    }
+
+    private string _shellTitle = "";
+    private string? _shellParent;
+
+    /// <summary>スマホ等の場所のパンくずと「上へ」の行き先を、シェルが教える親子関係から作る。</summary>
+    private async Task LoadShellCrumbsAsync(string path)
+    {
+        List<(string Name, string Path)> chain;
+        try
+        {
+            chain = await ShellNamespace.GetAncestryAsync(path);
+        }
+        catch (Exception ex) when (ex is IOException or System.Runtime.InteropServices.COMException)
+        {
+            return;
+        }
+        if (path != CurrentPath) return;
+
+        var crumbs = new List<Crumb> { new("PC", ComputerPath) };
+        crumbs.AddRange(chain.Select(c => new Crumb(c.Name, c.Path)));
+        Breadcrumb.ItemsSource = crumbs;
+        _shellTitle = chain.Count > 0 ? chain[^1].Name : "PC";
+        _shellParent = chain.Count > 1 ? chain[^2].Path : ComputerPath;
+        SearchBox.PlaceholderText = $"{_shellTitle} の検索";
+        TitleChanged?.Invoke(this, _shellTitle);
+    }
+
+    private static FileItem ToShellItem(ShellNamespace.Entry e, FileItemKind? forceKind = null) => new()
+    {
+        Name = e.Name,
+        FullPath = e.Path,
+        Kind = forceKind ?? (e.IsFolder ? FileItemKind.Folder : FileItemKind.File),
+        Modified = e.Modified,
+        Size = e.Size,
+        TypeName = e.TypeName.Length > 0 ? e.TypeName : e.IsFolder ? "ファイル フォルダー" : "ファイル",
+    };
+
+    private static async Task<List<FileItem>> LoadShellItemsAsync(string path, CancellationToken token) =>
+        (await ShellNamespace.EnumerateAsync(path, foldersOnly: false, token)).Select(e => ToShellItem(e)).ToList();
+
+    /// <summary>「PC」の中身：ドライブに加えて、スマホやネットワークの場所など。</summary>
+    private static async Task<List<FileItem>> LoadComputerItemsAsync(CancellationToken token)
+    {
+        var items = await Task.Run(FileSystemService.EnumerateDrives, token);
+        try
+        {
+            var others = await ShellNamespace.EnumerateAsync(ShellNamespace.ComputerFolder, foldersOnly: false, token);
+            // ドライブと同じ扱い（名前の変更・ドラッグ不可）にする
+            items.AddRange(others.Where(e => !e.IsDriveRoot).Select(e => ToShellItem(e, FileItemKind.Drive)));
+        }
+        catch (Exception ex) when (ex is IOException or System.Runtime.InteropServices.COMException)
+        {
+            // デバイスを列挙できなくてもドライブは出す
+        }
+        return items;
+    }
+
+    private void SetItems(List<FileItem> items)
+    {
+        _items = new ObservableCollection<FileItem>(items);
+        FileList.ItemsSource = _items;
+        FileGrid.ItemsSource = _items;
+    }
+
+    // ---- 検索 ----
+    // 入力中は表示中のフォルダーを絞り込み、Enter でサブフォルダーまで検索する
+
+    private List<FileItem> _allItems = new(); // 絞り込み前のフォルダーの内容
+    private string _filter = "";
+    private bool _searchMode;                  // サブフォルダー検索の結果を表示中
+    private CancellationTokenSource? _searchCts;
+
+    private IEnumerable<FileItem> Filter(IEnumerable<FileItem> items) =>
+        _filter.Length == 0 ? items : items.Where(i => i.Name.Contains(_filter, StringComparison.CurrentCultureIgnoreCase));
+
+    private void ResetSearch()
+    {
+        _searchCts?.Cancel();
+        _searchMode = false;
+        _filter = "";
+        SearchBox.Text = "";
+        SearchBox.PlaceholderText = CurrentPath == ComputerPath ? "PC の検索" : $"{FolderTitle} の検索";
+    }
+
+    private string FolderTitle => CurrentPath == ComputerPath
+        ? "PC"
+        : ShellNamespace.IsShellPath(CurrentPath) ? _shellTitle
+        : IsRoot(CurrentPath) ? CurrentPath.TrimEnd('\\') : Path.GetFileName(CurrentPath);
+
+    private void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+
+        _filter = sender.Text.Trim();
+        if (_searchMode)
+        {
+            // サブフォルダー検索の後に文字を変えたら、フォルダー内の絞り込みに戻す
+            _searchCts?.Cancel();
+            _searchMode = false;
+            SetItems(Sort(Filter(_allItems)));
+        }
+        else
+        {
+            ApplyDiff(_items, Sort(Filter(_allItems)));
+        }
+        UpdateEmptyText();
+        UpdateStatus();
+    }
+
+    private void SearchBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        var term = args.QueryText.Trim();
+        if (term.Length == 0 || CurrentPath == ComputerPath || ShellNamespace.IsShellPath(CurrentPath)) return;
+        _ = SearchSubfoldersAsync(term);
+    }
+
+    private void SearchBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Escape) return;
+        e.Handled = true;
+        var hadSearch = _filter.Length > 0 || _searchMode;
+        ResetSearch();
+        if (hadSearch)
+        {
+            SetItems(Sort(_allItems));
+            UpdateEmptyText();
+            UpdateStatus();
+        }
+        ActiveList.Focus(FocusState.Programmatic);
+    }
+
+    private async Task SearchSubfoldersAsync(string term)
+    {
+        _searchCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _searchCts = cts;
+        _searchMode = true;
+        _filter = term;
+
+        var root = CurrentPath;
+        var results = new List<FileItem>();
+        SetItems(new List<FileItem>());
+        EmptyText.Visibility = Visibility.Collapsed;
+        LoadingRing.IsActive = true;
+        StatusText.Text = "検索中…";
+
+        // 見つかったものを少しずつ一覧に追加する（数万件でも UI を止めない）
+        var pending = new List<FileItem>();
+        var gate = new object();
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(200);
+        timer.Tick += (_, _) =>
+        {
+            List<FileItem> batch;
+            lock (gate)
+            {
+                batch = new List<FileItem>(pending);
+                pending.Clear();
+            }
+            if (cts.IsCancellationRequested) return;
+            foreach (var item in batch) _items.Add(item);
+            StatusText.Text = $"検索中… {_items.Count:N0} 件";
+        };
+        timer.Start();
+
+        try
+        {
+            await Task.Run(() =>
+            {
+                foreach (var item in FileSystemService.Search(root, term, cts.Token))
+                {
+                    lock (gate) pending.Add(item);
+                    results.Add(item);
+                }
+            }, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (!cts.IsCancellationRequested) StatusText.Text = $"検索できません: {ex.Message}";
+        }
+        finally
+        {
+            timer.Stop();
+        }
+
+        if (cts.IsCancellationRequested) return;
+        LoadingRing.IsActive = false;
+        SetItems(Sort(results)); // 最後にまとめて並べ替える
+        UpdateEmptyText();
+        StatusText.Text = $"「{term}」の検索結果: {_items.Count:N0} 件";
+    }
+
+    private void FocusSearch_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a)
+    {
+        SearchBox.Focus(FocusState.Programmatic);
+        a.Handled = true;
+    }
+
+    private void UpdateChrome()
+    {
+        BackButton.IsEnabled = _back.Count > 0;
+        ForwardButton.IsEnabled = _forward.Count > 0;
+        UpButton.IsEnabled = CurrentPath != ComputerPath;
+        NewFolderButton.IsEnabled = CurrentPath != ComputerPath;
+
+        if (ShellNamespace.IsShellPath(CurrentPath))
+        {
+            _shellParent = null;
+            Breadcrumb.ItemsSource = new List<Crumb> { new("PC", ComputerPath) };
+            _ = LoadShellCrumbsAsync(CurrentPath);
+            return;
+        }
+
+        Breadcrumb.ItemsSource = BuildCrumbs(CurrentPath);
+        TitleChanged?.Invoke(this, CurrentPath == ComputerPath
+            ? "PC"
+            : IsRoot(CurrentPath) ? CurrentPath.TrimEnd('\\') : Path.GetFileName(CurrentPath));
+    }
+
+    private static List<Crumb> BuildCrumbs(string path)
+    {
+        var list = new List<Crumb> { new("PC", ComputerPath) };
+        if (path == ComputerPath) return list;
+
+        var root = Path.GetPathRoot(path)!;
+        list.Add(new Crumb(root.TrimEnd('\\'), root));
+        var current = root;
+        foreach (var segment in path[root.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, segment);
+            list.Add(new Crumb(segment, current));
+        }
+        return list;
+    }
+
+    private void UpdateStatus()
+    {
+        var selected = ActiveList.SelectedItems.Count;
+        var text = $"{_items.Count:N0} 個の項目";
+        if (selected > 0)
+        {
+            text += $"    {selected:N0} 個の項目を選択";
+            var size = ActiveList.SelectedItems.OfType<FileItem>().Where(i => i.Kind == FileItemKind.File).Sum(i => i.Size ?? 0);
+            if (size > 0) text += $"  {FormatBytes(size)}";
+        }
+        StatusText.Text = text;
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        string[] units = ["バイト", "KB", "MB", "GB", "TB"];
+        double value = bytes;
+        var unit = 0;
+        while (value >= 1024 && unit < units.Length - 1)
+        {
+            value /= 1024;
+            unit++;
+        }
+        return unit == 0 ? $"{bytes:N0} バイト" : $"{value:N1} {units[unit]}";
+    }
+
+    // ---- 開く ----
+
+    private void OpenItem(FileItem item)
+    {
+        if (item.IsContainer)
+        {
+            Navigate(item.FullPath);
+            return;
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo(item.FullPath) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"開けません: {ex.Message}";
+        }
+    }
+
+    // ---- アドレスバー ----
+
+    private void BeginEditAddress()
+    {
+        AddressBox.Text = CurrentPath == ComputerPath ? "PC" : CurrentPath;
+        BreadcrumbHost.Visibility = Visibility.Collapsed;
+        AddressBox.Visibility = Visibility.Visible;
+        AddressBox.Focus(FocusState.Programmatic);
+        AddressBox.SelectAll();
+    }
+
+    private void EndEditAddress()
+    {
+        AddressBox.Visibility = Visibility.Collapsed;
+        BreadcrumbHost.Visibility = Visibility.Visible;
+    }
+
+    private void SubmitAddress()
+    {
+        var input = Environment.ExpandEnvironmentVariables(AddressBox.Text.Trim().Trim('"'));
+        EndEditAddress();
+
+        if (input.Length == 0 || input.Equals("PC", StringComparison.OrdinalIgnoreCase))
+        {
+            Navigate(ComputerPath);
+        }
+        else if (ShellNamespace.IsShellPath(input) || Directory.Exists(input))
+        {
+            Navigate(input);
+        }
+        else if (File.Exists(input))
+        {
+            OpenItem(new FileItem { Name = Path.GetFileName(input), FullPath = input, Kind = FileItemKind.File });
+        }
+        else
+        {
+            StatusText.Text = $"'{input}' が見つかりません。";
+        }
+    }
+
+    private void BreadcrumbHost_Tapped(object sender, TappedRoutedEventArgs e)
+    {
+        // パンくずの項目自体のクリックはそちらで処理する
+        for (var element = e.OriginalSource as DependencyObject; element is not null; element = VisualTreeHelper.GetParent(element))
+        {
+            if (element is BreadcrumbBarItem) return;
+        }
+        BeginEditAddress();
+    }
+
+    private void AddressBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter)
+        {
+            SubmitAddress();
+            ActiveList.Focus(FocusState.Programmatic);
+            e.Handled = true;
+        }
+        else if (e.Key == VirtualKey.Escape)
+        {
+            EndEditAddress();
+            ActiveList.Focus(FocusState.Programmatic);
+            e.Handled = true;
+        }
+    }
+
+    private void AddressBox_LostFocus(object sender, RoutedEventArgs e) => EndEditAddress();
+
+    private void Breadcrumb_ItemClicked(BreadcrumbBar sender, BreadcrumbBarItemClickedEventArgs args)
+    {
+        if (args.Item is Crumb crumb) Navigate(crumb.Path);
+    }
+
+    // ---- イベント ----
+
+
+
+    private void FileList_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        if (FindItem(e.OriginalSource as DependencyObject) is { IsRenaming: false } item) OpenItem(item);
+    }
+
+    /// <summary>
+    /// ListView 自身が処理するキー（Enter・F2・文字キー等）より先に受け取るため PreviewKeyDown を使う。
+    /// </summary>
+    private void FileList_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.OriginalSource is TextBox) return; // 名前の変更中の入力はテキストボックスに任せる
+
+        var ctrl = IsKeyDown(VirtualKey.Control);
+        var shift = IsKeyDown(VirtualKey.Shift);
+        var alt = IsKeyDown(VirtualKey.Menu);
+
+        switch (e.Key)
+        {
+            case VirtualKey.Enter when alt:
+                InvokeOnSelection("properties", allowDrives: true);
+                break;
+            case VirtualKey.Enter when ActiveList.SelectedItem is FileItem item:
+                OpenItem(item);
+                break;
+            case VirtualKey.Back:
+                GoUp();
+                break;
+            case VirtualKey.F2:
+                BeginRename(ActiveList.SelectedItem as FileItem);
+                break;
+            case VirtualKey.Delete:
+                InvokeOnSelection("delete"); // Shift 併用で完全に削除（シェルが判定）
+                break;
+            case VirtualKey.C when ctrl:
+                if (InvokeOnSelection("copy")) StatusText.Text = $"{ActiveList.SelectedItems.Count:N0} 個の項目をコピーしました";
+                break;
+            case VirtualKey.X when ctrl:
+                if (InvokeOnSelection("cut")) StatusText.Text = $"{ActiveList.SelectedItems.Count:N0} 個の項目を切り取りました";
+                break;
+            default:
+                return;
+        }
+        e.Handled = true;
+    }
+
+    private static bool IsKeyDown(VirtualKey key) =>
+        (InputKeyboardSource.GetKeyStateForCurrentThread(key) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
+
+    private IntPtr Hwnd => Win32Interop.GetWindowFromWindowId(XamlRoot!.ContentIslandEnvironment.AppWindowId);
+
+    private List<FileItem> SelectedFileItems(bool allowDrives = false) =>
+        ActiveList.SelectedItems.OfType<FileItem>().Where(i => allowDrives || i.Kind != FileItemKind.Drive).ToList();
+
+    // ---- ファイル操作 ----
+
+    private string? _pendingSelect; // 次の再列挙で選択する項目
+
+    private bool InvokeOnSelection(string verb, bool allowDrives = false)
+    {
+        var items = SelectedFileItems(allowDrives);
+        if (items.Count == 0) return false;
+        return ShellContextMenu.InvokeVerb(Hwnd, items.Select(i => i.FullPath).ToList(), verb);
+    }
+
+    private async Task PasteAsync()
+    {
+        if (CurrentPath == ComputerPath) return;
+        var clip = FileOperations.ReadClipboardFiles(Hwnd);
+        if (clip is null) return;
+
+        var (paths, isCut) = clip.Value;
+        var destination = CurrentPath;
+        try
+        {
+            if (isCut)
+            {
+                await FileOperations.MoveAsync(Hwnd, paths, destination);
+                FileOperations.ClearClipboard(Hwnd); // 切り取り→貼り付けは 1 回きり（エクスプローラーと同じ）
+            }
+            else
+            {
+                await FileOperations.CopyAsync(Hwnd, paths, destination);
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"貼り付けできません: {ex.Message}";
+        }
+    }
+
+    private async Task NewFolderAsync()
+    {
+        if (CurrentPath == ComputerPath || ShellNamespace.IsShellPath(CurrentPath)) return;
+
+        var name = "新しいフォルダー";
+        for (var n = 2; Path.Exists(Path.Combine(CurrentPath, name)); n++)
+        {
+            name = $"新しいフォルダー ({n})";
+        }
+
+        var path = Path.Combine(CurrentPath, name);
+        try
+        {
+            Directory.CreateDirectory(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            StatusText.Text = $"フォルダーを作成できません: {ex.Message}";
+            return;
+        }
+
+        await RefreshInPlaceAsync();
+        var item = _items.FirstOrDefault(i => string.Equals(i.FullPath, path, StringComparison.OrdinalIgnoreCase));
+        if (item is not null)
+        {
+            SelectOnly(item);
+            BeginRename(item);
+        }
+    }
+
+    private void SelectOnly(FileItem item)
+    {
+        ActiveList.SelectedItems.Clear();
+        ActiveList.SelectedItem = item;
+        ActiveList.ScrollIntoView(item);
+    }
+
+    // ---- 名前の変更（一覧の中で直接編集） ----
+
+    private void BeginRename(FileItem? item)
+    {
+        if (item is null || item.Kind == FileItemKind.Drive || item.IsRenaming) return;
+
+        ActiveList.ScrollIntoView(item);
+        item.IsRenaming = true;
+
+        // テンプレートのテキストボックスが表示されてからフォーカスする
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            if (ActiveList.ContainerFromItem(item) is not DependencyObject container) return;
+            var box = FindDescendant<TextBox>(container);
+            if (box is null) return;
+
+            box.Text = item.Name;
+            box.Focus(FocusState.Programmatic);
+            // ファイルは拡張子を除いた部分だけを選択する（エクスプローラーと同じ）
+            var length = item.Kind == FileItemKind.File && item.Name.LastIndexOf('.') > 0
+                ? item.Name.LastIndexOf('.')
+                : item.Name.Length;
+            box.Select(0, length);
+        });
+    }
+
+    private void RenameBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (sender is not TextBox { DataContext: FileItem item } box) return;
+
+        if (e.Key == VirtualKey.Enter)
+        {
+            e.Handled = true;
+            _ = CommitRenameAsync(box, item);
+            ActiveList.Focus(FocusState.Programmatic);
+        }
+        else if (e.Key == VirtualKey.Escape)
+        {
+            e.Handled = true;
+            item.IsRenaming = false;
+            ActiveList.Focus(FocusState.Programmatic);
+        }
+    }
+
+    private void RenameBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (sender is TextBox { DataContext: FileItem item } box) _ = CommitRenameAsync(box, item);
+    }
+
+    private async Task CommitRenameAsync(TextBox box, FileItem item)
+    {
+        if (!item.IsRenaming) return; // Enter の後の LostFocus などで二重に呼ばれる
+        item.IsRenaming = false;
+
+        var name = box.Text.Trim();
+        if (name.Length == 0 || name == item.Name) return;
+        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            StatusText.Text = "ファイル名に次の文字は使えません: \\ / : * ? \" < > |";
+            return;
+        }
+
+        _pendingSelect = Path.Combine(Path.GetDirectoryName(item.FullPath)!, name);
+        try
+        {
+            await FileOperations.RenameAsync(Hwnd, item.FullPath, name);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"名前を変更できません: {ex.Message}";
+        }
+        await RefreshInPlaceAsync();
+    }
+
+    private static T? FindDescendant<T>(DependencyObject parent) where T : DependencyObject
+    {
+        var count = VisualTreeHelper.GetChildrenCount(parent);
+        for (var i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T match) return match;
+            if (FindDescendant<T>(child) is T found) return found;
+        }
+        return null;
+    }
+
+    // ---- ドラッグ＆ドロップ ----
+
+    private List<string>? _draggingPaths;           // このタブから持ち出し中の項目
+    private Task<List<string>>? _externalDragPaths; // 外部（エクスプローラー等）から持ち込まれた項目
+
+    private void FileList_DragItemsStarting(object sender, DragItemsStartingEventArgs e)
+    {
+        var items = e.Items.OfType<FileItem>().Where(i => i.Kind != FileItemKind.Drive).ToList();
+        if (items.Count == 0 || items.Any(i => i.IsRenaming))
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        var paths = items.Select(i => i.FullPath).ToList();
+        _draggingPaths = paths;
+        e.Data.RequestedOperation = DataPackageOperation.Copy | DataPackageOperation.Move | DataPackageOperation.Link;
+        // エクスプローラーやデスクトップ、他のアプリへドロップできるようストレージ項目として渡す
+        e.Data.SetDataProvider(StandardDataFormats.StorageItems, async request =>
+        {
+            var deferral = request.GetDeferral();
+            try
+            {
+                var storageItems = new List<IStorageItem>();
+                foreach (var path in paths)
+                {
+                    try
+                    {
+                        storageItems.Add(Directory.Exists(path)
+                            ? await StorageFolder.GetFolderFromPathAsync(path)
+                            : await StorageFile.GetFileFromPathAsync(path));
+                    }
+                    catch (Exception)
+                    {
+                        // 持ち出し中に消えた、スマホ内の項目などストレージ項目にできないもの
+                    }
+                }
+                request.SetData(storageItems);
+            }
+            finally
+            {
+                deferral.Complete();
+            }
+        });
+    }
+
+    private void FileList_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args) => _draggingPaths = null;
+
+    private void FileList_DragLeave(object sender, DragEventArgs e) => _externalDragPaths = null;
+
+    private async void FileList_DragOver(object sender, DragEventArgs e)
+    {
+        e.AcceptedOperation = DataPackageOperation.None;
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        if (GetDropTarget(sender, e) is not (string targetPath, string targetName)) return;
+
+        var deferral = e.GetDeferral();
+        try
+        {
+            var sources = await GetDragSourcesAsync(e.DataView);
+            var operation = ChooseOperation(e.Modifiers, e.DataView.RequestedOperation, sources, targetPath);
+            e.AcceptedOperation = operation;
+            if (operation != DataPackageOperation.None)
+            {
+                e.DragUIOverride.Caption = $"{(operation == DataPackageOperation.Move ? "移動" : "コピー")}先: {targetName}";
+                e.DragUIOverride.IsCaptionVisible = true;
+            }
+        }
+        finally
+        {
+            deferral.Complete();
+        }
+    }
+
+    private async void FileList_Drop(object sender, DragEventArgs e)
+    {
+        if (GetDropTarget(sender, e) is not (string targetPath, _)) return;
+
+        List<string> sources;
+        DataPackageOperation operation;
+        var deferral = e.GetDeferral();
+        try
+        {
+            sources = await GetDragSourcesAsync(e.DataView);
+            operation = ChooseOperation(e.Modifiers, e.DataView.RequestedOperation, sources, targetPath);
+            e.AcceptedOperation = operation;
+        }
+        finally
+        {
+            deferral.Complete();
+            _externalDragPaths = null;
+        }
+
+        // ドラッグ元を待たせないよう、ドロップを完了させてから実行する
+        try
+        {
+            if (operation == DataPackageOperation.Move)
+            {
+                await FileOperations.MoveAsync(Hwnd, sources, targetPath);
+            }
+            else if (operation == DataPackageOperation.Copy)
+            {
+                await FileOperations.CopyAsync(Hwnd, sources, targetPath);
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"{(operation == DataPackageOperation.Move ? "移動" : "コピー")}できません: {ex.Message}";
+        }
+    }
+
+    private Task<List<string>> GetDragSourcesAsync(DataPackageView view)
+    {
+        if (_draggingPaths is not null) return Task.FromResult(_draggingPaths);
+        return _externalDragPaths ??= ReadAsync();
+
+        async Task<List<string>> ReadAsync()
+        {
+            try
+            {
+                var items = await view.GetStorageItemsAsync();
+                return items.Select(i => i.Path).Where(p => !string.IsNullOrEmpty(p)).ToList();
+            }
+            catch
+            {
+                return new List<string>();
+            }
+        }
+    }
+
+    /// <summary>ドロップ先：フォルダー（ドライブ）の行の上ならそこ、それ以外は表示中のフォルダー。</summary>
+    private (string Path, string Name)? GetDropTarget(object sender, DragEventArgs e)
+    {
+        if (ReferenceEquals(sender, NavTree)) return GetTreeDropTarget(e);
+
+        // ドラッグ中の OriginalSource は一覧そのものになるので、ポインター位置から行を探す
+        FileItem? item = null;
+        if (XamlRoot?.Content is UIElement root)
+        {
+            var point = e.GetPosition(root);
+            item = VisualTreeHelper.FindElementsInHostCoordinates(point, ActiveList)
+                .OfType<SelectorItem>()
+                .Select(c => c.Content as FileItem)
+                .FirstOrDefault(i => i is not null);
+        }
+        if (item is { IsContainer: true } && (_draggingPaths is null || !_draggingPaths.Contains(item.FullPath, StringComparer.OrdinalIgnoreCase)))
+        {
+            return (item.FullPath, item.Name);
+        }
+        if (CurrentPath == ComputerPath) return null;
+        return (CurrentPath, IsRoot(CurrentPath) ? CurrentPath.TrimEnd('\\') : Path.GetFileName(CurrentPath));
+    }
+
+    /// <summary>エクスプローラーと同じ規則：Ctrl=コピー、Shift=移動、無指定なら同じドライブ内は移動・別ドライブはコピー。</summary>
+    private static DataPackageOperation ChooseOperation(DragDropModifiers modifiers, DataPackageOperation allowed,
+        IReadOnlyList<string> sources, string target)
+    {
+        if (sources.Count == 0) return DataPackageOperation.None;
+
+        var targetWithSep = Path.TrimEndingDirectorySeparator(target) + Path.DirectorySeparatorChar;
+        foreach (var source in sources)
+        {
+            // 自分自身や自分の中へは入れられない
+            var sourceWithSep = Path.TrimEndingDirectorySeparator(source) + Path.DirectorySeparatorChar;
+            if (targetWithSep.StartsWith(sourceWithSep, StringComparison.OrdinalIgnoreCase)) return DataPackageOperation.None;
+        }
+
+        DataPackageOperation operation;
+        if ((modifiers & DragDropModifiers.Control) != 0)
+        {
+            operation = DataPackageOperation.Copy;
+        }
+        else if ((modifiers & DragDropModifiers.Shift) != 0)
+        {
+            operation = DataPackageOperation.Move;
+        }
+        else
+        {
+            var sameDrive = sources.All(s => string.Equals(Path.GetPathRoot(s), Path.GetPathRoot(target), StringComparison.OrdinalIgnoreCase));
+            operation = sameDrive ? DataPackageOperation.Move : DataPackageOperation.Copy;
+        }
+
+        if (operation == DataPackageOperation.Move &&
+            sources.All(s => string.Equals(Path.GetDirectoryName(s), Path.TrimEndingDirectorySeparator(target), StringComparison.OrdinalIgnoreCase)))
+        {
+            return DataPackageOperation.None; // 同じ場所への移動は何もしない
+        }
+
+        if ((allowed & operation) == 0)
+        {
+            var fallback = operation == DataPackageOperation.Move ? DataPackageOperation.Copy : DataPackageOperation.Move;
+            return (allowed & fallback) != 0 ? fallback : DataPackageOperation.None;
+        }
+        return operation;
+    }
+
+    // ---- アイコン（画面に出た行だけ遅延取得） ----
+
+    private const double IconSize = 20;
+
+    private void FileList_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (args.InRecycleQueue || args.Item is not FileItem item) return;
+
+        if (sender == FileGrid)
+        {
+            if (item.ThumbnailRequested) return;
+            item.ThumbnailRequested = true;
+            _ = LoadThumbnailAsync(item);
+            return;
+        }
+
+        if (item.Icon is not null || item.IconFailed) return;
+        _ = LoadIconAsync(item);
+    }
+
+    private const double ThumbnailSize = 96;
+
+    private async Task LoadThumbnailAsync(FileItem item)
+    {
+        var scale = XamlRoot?.RasterizationScale ?? 1.0;
+        var pixelSize = (int)Math.Round(ThumbnailSize * scale);
+        try
+        {
+            var thumbnail = await IconProvider.GetThumbnailAsync(item.FullPath, pixelSize, _thumbnailCts.Token);
+            if (thumbnail is null)
+            {
+                item.IconFailed = true;
+            }
+            else
+            {
+                item.Thumbnail = thumbnail;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            item.ThumbnailRequested = false; // 別フォルダーへ移動した。戻ってきたら取り直す
+        }
+    }
+
+    private async Task LoadIconAsync(FileItem item)
+    {
+        var scale = XamlRoot?.RasterizationScale ?? 1.0;
+        var pixelSize = (int)Math.Round(IconSize * scale);
+        var icon = await IconProvider.GetAsync(item, pixelSize);
+        if (icon is null)
+        {
+            item.IconFailed = true;
+        }
+        else
+        {
+            item.Icon = icon;
+        }
+    }
+
+    // ---- 右クリックメニュー ----
+
+    private void FileList_ContextRequested(UIElement sender, ContextRequestedEventArgs args)
+    {
+        args.Handled = true;
+
+        var clicked = FindItem(args.OriginalSource as DependencyObject);
+        var root = XamlRoot?.Content;
+        if (root is null) return;
+
+        // 表示位置（DIP、ウィンドウ内容の左上基準）
+        Point position;
+        if (args.TryGetPosition(root, out var p))
+        {
+            position = p; // マウス
+        }
+        else
+        {
+            // キーボード（アプリケーションキー / Shift+F10）：フォーカス項目の下に出す
+            var focused = clicked ?? ActiveList.SelectedItem as FileItem;
+            var container = focused is null ? null : ActiveList.ContainerFromItem(focused) as UIElement;
+            var anchor = container ?? ActiveList;
+            position = anchor.TransformToVisual(root).TransformPoint(new Point(32, container is null ? 8 : container.ActualSize.Y));
+            clicked = focused;
+        }
+
+        var hwnd = Win32Interop.GetWindowFromWindowId(XamlRoot!.ContentIslandEnvironment.AppWindowId);
+        var screen = ToScreen(hwnd, position, XamlRoot.RasterizationScale);
+        var extended = (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
+
+        if (clicked is null)
+        {
+            // 空白部分：選択を外して背景メニュー
+            ActiveList.SelectedItems.Clear();
+            ShellContextMenu.ShowForBackground(hwnd,
+                CurrentPath == ComputerPath ? ShellContextMenu.ComputerFolder : CurrentPath,
+                screen.X, screen.Y, extended);
+            return;
+        }
+
+        // エクスプローラーと同じく、未選択の項目を右クリックしたらその項目だけを選択する
+        if (!ActiveList.SelectedItems.Contains(clicked))
+        {
+            ActiveList.SelectedItems.Clear();
+            ActiveList.SelectedItem = clicked;
+        }
+
+        var selection = ActiveList.SelectedItems.OfType<FileItem>().ToList();
+        ShellContextMenu.ShowForItems(hwnd, selection.Select(i => i.FullPath).ToList(), screen.X, screen.Y, extended,
+            verb =>
+            {
+                if (verb.Equals("rename", StringComparison.OrdinalIgnoreCase))
+                {
+                    BeginRename(clicked);
+                    return true;
+                }
+                // フォルダーを「開く」はエクスプローラーではなくこのタブで開く
+                if (selection.Count == 1 && selection[0].IsContainer &&
+                    (verb.Equals("open", StringComparison.OrdinalIgnoreCase) || verb.Equals("explore", StringComparison.OrdinalIgnoreCase)))
+                {
+                    Navigate(selection[0].FullPath);
+                    return true;
+                }
+                return false;
+            });
+    }
+
+    private static FileItem? FindItem(DependencyObject? element)
+    {
+        for (; element is not null; element = VisualTreeHelper.GetParent(element))
+        {
+            if (element is SelectorItem { Content: FileItem item }) return item;
+            if (element is ListViewBase) return null;
+        }
+        return null;
+    }
+
+    private static (int X, int Y) ToScreen(IntPtr hwnd, Point dip, double scale)
+    {
+        var pt = new NativePoint { X = (int)Math.Round(dip.X * scale), Y = (int)Math.Round(dip.Y * scale) };
+        ClientToScreen(hwnd, ref pt);
+        return (pt.X, pt.Y);
+    }
+
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ClientToScreen(IntPtr hWnd, ref NativePoint lpPoint);
+
+    private void FileList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateStatus();
+        _ = UpdatePreviewAsync();
+    }
+
+    // ---- プレビュー ウィンドウ ----
+
+    private bool _previewVisible;
+    private CancellationTokenSource? _previewCts;
+
+    private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".ico", ".jfif",
+    };
+
+    private static readonly HashSet<string> TextExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".txt", ".md", ".log", ".csv", ".tsv", ".json", ".xml", ".yaml", ".yml", ".ini", ".cfg", ".conf", ".config",
+        ".cs", ".xaml", ".csproj", ".sln", ".props", ".targets", ".js", ".ts", ".tsx", ".jsx", ".mjs", ".py", ".rb",
+        ".go", ".rs", ".java", ".kt", ".c", ".h", ".cpp", ".hpp", ".html", ".htm", ".css", ".scss", ".ps1", ".psm1",
+        ".bat", ".cmd", ".sh", ".sql", ".toml", ".gitignore", ".editorconfig", ".manifest", ".reg", ".vue", ".svelte",
+    };
+
+    private const int PreviewTextLimit = 64 * 1024;
+
+    private void PreviewToggle_Click(object sender, RoutedEventArgs e) => SetPreviewVisible(PreviewToggle.IsChecked == true);
+
+    private void PreviewToggle_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a)
+    {
+        SetPreviewVisible(!_previewVisible);
+        a.Handled = true;
+    }
+
+    private void SetPreviewVisible(bool visible)
+    {
+        _previewVisible = visible;
+        ApplyPreviewVisibility();
+        AppSettings.Current.PreviewPane = visible;
+        AppSettings.Current.Save();
+        _ = UpdatePreviewAsync();
+    }
+
+    private void ApplyPreviewVisibility()
+    {
+        PreviewColumn.Width = new GridLength(_previewVisible ? 320 : 0);
+        PreviewPane.Visibility = _previewVisible ? Visibility.Visible : Visibility.Collapsed;
+        PreviewToggle.IsChecked = _previewVisible;
+    }
+
+    private async Task UpdatePreviewAsync()
+    {
+        _previewCts?.Cancel();
+        if (!_previewVisible) return;
+
+        var cts = new CancellationTokenSource();
+        _previewCts = cts;
+        try
+        {
+            await Task.Delay(120, cts.Token); // 矢印キーで連続して選択を動かしたときに無駄に読まない
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        PreviewImage.Source = null;
+        PreviewText.Text = "";
+        PreviewText.Visibility = Visibility.Collapsed;
+
+        var selected = ActiveList.SelectedItems.OfType<FileItem>().ToList();
+        if (selected.Count == 0)
+        {
+            PreviewName.Text = FolderTitle;
+            PreviewInfo.Text = $"{_items.Count:N0} 個の項目";
+            return;
+        }
+        if (selected.Count > 1)
+        {
+            var total = selected.Where(i => i.Kind == FileItemKind.File).Sum(i => i.Size ?? 0);
+            PreviewName.Text = $"{selected.Count:N0} 個の項目を選択";
+            PreviewInfo.Text = total > 0 ? $"合計 {FormatBytes(total)}" : "";
+            return;
+        }
+
+        var item = selected[0];
+        PreviewName.Text = item.Name;
+        var info = new List<string> { item.TypeName };
+        if (item.Kind == FileItemKind.File && item.Size is long size) info.Add($"サイズ: {FormatBytes(size)} ({size:N0} バイト)");
+        if (item.Kind == FileItemKind.Drive && item.Size is long free) info.Add($"空き領域: {FormatBytes(free)}");
+        if (item.Modified is DateTime modified) info.Add($"更新日時: {modified:yyyy/MM/dd HH:mm:ss}");
+        if (item.Location.Length > 0) info.Add($"場所: {Path.GetDirectoryName(item.FullPath)}");
+        PreviewInfo.Text = string.Join("\n", info);
+
+        var extension = Path.GetExtension(item.FullPath);
+        try
+        {
+            var isShell = ShellNamespace.IsShellPath(item.FullPath);
+            if (!isShell && item.Kind == FileItemKind.File && ImageExtensions.Contains(extension) && await LoadPreviewImageAsync(item.FullPath, cts.Token))
+            {
+                return;
+            }
+            if (!isShell && item.Kind == FileItemKind.File && (TextExtensions.Contains(extension) || item.Size is 0))
+            {
+                var text = await Task.Run(() => ReadPreviewText(item.FullPath), cts.Token);
+                if (cts.IsCancellationRequested) return;
+                PreviewText.Text = text;
+                PreviewText.Visibility = Visibility.Visible;
+                return;
+            }
+
+            // それ以外はシェルの大きいサムネイル（動画・PDF などはシェル拡張があれば中身が出る）
+            var scale = XamlRoot?.RasterizationScale ?? 1.0;
+            var thumbnail = await IconProvider.GetThumbnailAsync(item.FullPath, (int)Math.Round(256 * scale), cts.Token);
+            if (!cts.IsCancellationRequested) PreviewImage.Source = thumbnail;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (!cts.IsCancellationRequested) PreviewText.Text = $"プレビューできません: {ex.Message}";
+        }
+    }
+
+    private async Task<bool> LoadPreviewImageAsync(string path, CancellationToken token)
+    {
+        var scale = XamlRoot?.RasterizationScale ?? 1.0;
+        var bitmap = new BitmapImage { DecodePixelWidth = (int)Math.Round(320 * scale) }; // 大きな写真も縮小して読む
+        try
+        {
+            using var stream = File.OpenRead(path);
+            await bitmap.SetSourceAsync(stream.AsRandomAccessStream());
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return false; // 対応していない形式はサムネイルに任せる
+        }
+        if (token.IsCancellationRequested) return true;
+        PreviewImage.Source = bitmap;
+        return true;
+    }
+
+    /// <summary>先頭 64KB を読む。UTF-8 として不正なら Shift_JIS とみなす。</summary>
+    private static string ReadPreviewText(string path)
+    {
+        byte[] bytes;
+        using (var stream = File.OpenRead(path))
+        {
+            bytes = new byte[Math.Min(stream.Length, PreviewTextLimit)];
+            stream.ReadExactly(bytes);
+        }
+        var truncated = new FileInfo(path).Length > PreviewTextLimit;
+
+        string text;
+        if (bytes.Length >= 2 && (bytes[0] == 0xFF && bytes[1] == 0xFE || bytes[0] == 0xFE && bytes[1] == 0xFF))
+        {
+            text = new StreamReader(new MemoryStream(bytes), detectEncodingFromByteOrderMarks: true).ReadToEnd();
+        }
+        else
+        {
+            text = TryDecodeUtf8(bytes, truncated) ?? Encoding.GetEncoding(932).GetString(bytes);
+        }
+        if (text.Contains('\0')) return "（バイナリ ファイルのためプレビューできません）";
+        return truncated ? text + "\n\n…（先頭 64 KB のみ表示）" : text;
+    }
+
+    private static string? TryDecodeUtf8(byte[] bytes, bool truncated)
+    {
+        var utf8 = new UTF8Encoding(false, throwOnInvalidBytes: true);
+        // 途中で切った場合は末尾の文字が欠けている可能性があるので最大 3 バイト削って試す
+        for (var cut = 0; cut <= (truncated ? 3 : 0) && cut < bytes.Length; cut++)
+        {
+            try
+            {
+                var text = utf8.GetString(bytes, 0, bytes.Length - cut);
+                return text.Length > 0 && text[0] == '﻿' ? text[1..] : text;
+            }
+            catch (DecoderFallbackException)
+            {
+            }
+        }
+        return null;
+    }
+
+    private void Back_Click(object sender, RoutedEventArgs e) => GoBack();
+    private void Forward_Click(object sender, RoutedEventArgs e) => GoForward();
+    private void Up_Click(object sender, RoutedEventArgs e) => GoUp();
+    private void Refresh_Click(object sender, RoutedEventArgs e) => _ = LoadAsync();
+    private void NewFolder_Click(object sender, RoutedEventArgs e) => _ = NewFolderAsync();
+
+    private void Back_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { GoBack(); a.Handled = true; }
+    private void Forward_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { GoForward(); a.Handled = true; }
+    private void Up_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { GoUp(); a.Handled = true; }
+    private void Refresh_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { _ = LoadAsync(); a.Handled = true; }
+    private void Paste_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a)
+    {
+        // アドレスバーや名前の変更中は文字の貼り付けとして扱う
+        if (FocusManager.GetFocusedElement(XamlRoot) is TextBox) return;
+        _ = PasteAsync();
+        a.Handled = true;
+    }
+
+    private void NewFolder_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { _ = NewFolderAsync(); a.Handled = true; }
+    private void FocusAddress_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { BeginEditAddress(); a.Handled = true; }
+}
