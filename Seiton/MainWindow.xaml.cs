@@ -80,7 +80,10 @@ public sealed partial class MainWindow : Window
 
     // ---- タブ ----
 
-    private void AddTab(string path)
+    /// <summary>閉じたタブの場所（新しいものが先頭）。Ctrl+Shift+T で開き直す。</summary>
+    private readonly Stack<string> _closedTabs = new();
+
+    private void AddTab(string path, int index = -1)
     {
         var view = new FolderView();
         var tab = new TabViewItem
@@ -90,20 +93,86 @@ public sealed partial class MainWindow : Window
             Content = view,
         };
         view.TitleChanged += (_, title) => tab.Header = title;
+        tab.ContextFlyout = BuildTabMenu(tab);
 
-        Tabs.TabItems.Add(tab);
+        if (index >= 0 && index <= Tabs.TabItems.Count)
+        {
+            Tabs.TabItems.Insert(index, tab);
+        }
+        else
+        {
+            Tabs.TabItems.Add(tab);
+        }
         Tabs.SelectedItem = tab;
         view.Navigate(path);
     }
 
     private void CloseTab(TabViewItem tab)
     {
-        (tab.Content as FolderView)?.Close();
+        if (tab.Content is FolderView view)
+        {
+            _closedTabs.Push(view.CurrentPath);
+            view.Close();
+        }
         Tabs.TabItems.Remove(tab);
         if (Tabs.TabItems.Count == 0)
         {
             Close();
         }
+    }
+
+    private void ReopenClosedTab()
+    {
+        if (_closedTabs.Count > 0) AddTab(_closedTabs.Pop());
+    }
+
+    private MenuFlyout BuildTabMenu(TabViewItem tab)
+    {
+        var menu = new MenuFlyout();
+
+        var duplicate = new MenuFlyoutItem { Text = "タブを複製" };
+        duplicate.Click += (_, _) =>
+        {
+            if (tab.Content is FolderView view) AddTab(view.CurrentPath, Tabs.TabItems.IndexOf(tab) + 1);
+        };
+
+        var closeOthers = new MenuFlyoutItem { Text = "ほかのタブを閉じる" };
+        closeOthers.Click += (_, _) =>
+        {
+            foreach (var other in Tabs.TabItems.OfType<TabViewItem>().Where(t => t != tab).ToList()) CloseTab(other);
+        };
+
+        var closeRight = new MenuFlyoutItem { Text = "右側のタブを閉じる" };
+        closeRight.Click += (_, _) =>
+        {
+            var index = Tabs.TabItems.IndexOf(tab);
+            foreach (var other in Tabs.TabItems.OfType<TabViewItem>().Skip(index + 1).ToList()) CloseTab(other);
+        };
+
+        var reopen = new MenuFlyoutItem { Text = "閉じたタブを開く", KeyboardAcceleratorTextOverride = "Ctrl+Shift+T" };
+        reopen.Click += (_, _) => ReopenClosedTab();
+
+        menu.Opening += (_, _) =>
+        {
+            var index = Tabs.TabItems.IndexOf(tab);
+            closeOthers.IsEnabled = Tabs.TabItems.Count > 1;
+            closeRight.IsEnabled = index >= 0 && index < Tabs.TabItems.Count - 1;
+            reopen.IsEnabled = _closedTabs.Count > 0;
+        };
+
+        menu.Items.Add(duplicate);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(closeOthers);
+        menu.Items.Add(closeRight);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(reopen);
+        return menu;
+    }
+
+    private void ReopenTab_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        ReopenClosedTab();
+        args.Handled = true;
     }
 
     private void Tabs_AddTabButtonClick(TabView sender, object args) => AddTab(FolderView.ComputerPath);
