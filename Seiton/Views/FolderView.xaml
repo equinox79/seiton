@@ -6,7 +6,95 @@
     xmlns:models="using:Seiton.Models">
 
     <UserControl.Resources>
-        <Style x:Key="ToolButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+        <DataTemplate x:Key="LargeItemTemplate" x:DataType="models:FileItem">
+                            <StackPanel Width="120" Padding="4,8,4,6" Spacing="6">
+                                <Grid Width="96" Height="96" Opacity="{x:Bind IconOpacity}">
+                                    <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="Uniform" VerticalAlignment="Bottom" />
+                                    <FontIcon Glyph="{x:Bind Glyph}" FontSize="56" Visibility="{x:Bind GlyphVisibility, Mode=OneWay}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                </Grid>
+                                <TextBlock
+                                    Text="{x:Bind DisplayName, Mode=OneWay}"
+                                    TextAlignment="Center"
+                                    TextWrapping="Wrap"
+                                    MaxLines="2"
+                                    TextTrimming="CharacterEllipsis"
+                                    Visibility="{x:Bind NameVisibility, Mode=OneWay}" />
+                                <TextBox
+                                    x:Name="RenameBox"
+                                    Text="{x:Bind DisplayName}"
+                                    TextAlignment="Center"
+                                    TextWrapping="Wrap"
+                                    MinHeight="26"
+                                    Padding="4,2"
+                                    Visibility="{x:Bind RenameVisibility, Mode=OneWay}"
+                                    KeyDown="RenameBox_KeyDown"
+                                    LostFocus="RenameBox_LostFocus" />
+                            </StackPanel>
+                        </DataTemplate>
+        <!-- 並べ替えや大きさの違う項目テンプレート（表示形式で差し替える） -->
+        <DataTemplate x:Key="MediumItemTemplate" x:DataType="models:FileItem">
+            <StackPanel Width="96" Padding="4,6,4,4" Spacing="4">
+                <Grid Width="64" Height="64" Opacity="{x:Bind IconOpacity}">
+                    <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="Uniform" VerticalAlignment="Bottom" />
+                    <FontIcon Glyph="{x:Bind Glyph}" FontSize="36" Visibility="{x:Bind GlyphVisibility, Mode=OneWay}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                </Grid>
+                <TextBlock
+                    Text="{x:Bind DisplayName, Mode=OneWay}"
+                    TextAlignment="Center"
+                    TextWrapping="Wrap"
+                    MaxLines="2"
+                    FontSize="12"
+                    TextTrimming="CharacterEllipsis"
+                    ToolTipService.ToolTip="{x:Bind ToolTipText}"
+                    Visibility="{x:Bind NameVisibility, Mode=OneWay}" />
+                <TextBox
+                    x:Name="RenameBox"
+                    Text="{x:Bind DisplayName}"
+                    TextAlignment="Center"
+                    TextWrapping="Wrap"
+                    MinHeight="26"
+                    Padding="4,2"
+                    Visibility="{x:Bind RenameVisibility, Mode=OneWay}"
+                    KeyDown="RenameBox_KeyDown"
+                    LostFocus="RenameBox_LostFocus" />
+            </StackPanel>
+        </DataTemplate>
+        <!-- 小アイコン・一覧：アイコン＋名前を 1 行に -->
+        <DataTemplate x:Key="SmallItemTemplate" x:DataType="models:FileItem">
+            <Grid Width="240" Height="26" Padding="6,0" ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid Width="16" Height="16" VerticalAlignment="Center" Opacity="{x:Bind IconOpacity}">
+                    <Image Source="{x:Bind Icon, Mode=OneWay}" Width="16" Height="16" />
+                    <FontIcon Glyph="{x:Bind Glyph}" FontSize="14" Visibility="{x:Bind GlyphVisibility, Mode=OneWay}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                </Grid>
+                <TextBlock
+                    Grid.Column="1"
+                    Text="{x:Bind DisplayName, Mode=OneWay}"
+                    VerticalAlignment="Center"
+                    TextTrimming="CharacterEllipsis"
+                    ToolTipService.ToolTip="{x:Bind ToolTipText}"
+                    Visibility="{x:Bind NameVisibility, Mode=OneWay}" />
+                <TextBox
+                    x:Name="RenameBox"
+                    Grid.Column="1"
+                    Text="{x:Bind DisplayName}"
+                    MinHeight="22"
+                    Padding="4,0"
+                    VerticalAlignment="Center"
+                    Visibility="{x:Bind RenameVisibility, Mode=OneWay}"
+                    KeyDown="RenameBox_KeyDown"
+                    LostFocus="RenameBox_LostFocus" />
+            </Grid>
+        </DataTemplate>
+        <ItemsPanelTemplate x:Key="WrapRowsPanel">
+            <ItemsWrapGrid Orientation="Horizontal" />
+        </ItemsPanelTemplate>
+        <ItemsPanelTemplate x:Key="WrapColumnsPanel">
+            <ItemsWrapGrid Orientation="Vertical" />
+        </ItemsPanelTemplate>        <Style x:Key="ToolButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Width" Value="36" />
@@ -35,6 +123,9 @@
         <KeyboardAccelerator Key="V" Modifiers="Control" Invoked="Paste_Invoked" />
         <KeyboardAccelerator Key="Z" Modifiers="Control" Invoked="Undo_Invoked" />
         <KeyboardAccelerator Key="Number2" Modifiers="Control,Shift" Invoked="ViewLarge_Invoked" />
+        <KeyboardAccelerator Key="Number3" Modifiers="Control,Shift" Invoked="ViewMedium_Invoked" />
+        <KeyboardAccelerator Key="Number4" Modifiers="Control,Shift" Invoked="ViewSmall_Invoked" />
+        <KeyboardAccelerator Key="Number5" Modifiers="Control,Shift" Invoked="ViewList_Invoked" />
         <KeyboardAccelerator Key="Number6" Modifiers="Control,Shift" Invoked="ViewDetails_Invoked" />
         <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="FocusSearch_Invoked" />
         <KeyboardAccelerator Key="E" Modifiers="Control" Invoked="FocusSearch_Invoked" />
@@ -131,6 +222,21 @@
                             <RadioMenuFlyoutItem x:Name="ViewLargeItem" Text="大アイコン" GroupName="View" Tag="Large" Click="ViewMode_Click" KeyboardAcceleratorTextOverride="Ctrl+Shift+2">
                                 <RadioMenuFlyoutItem.Icon>
                                     <FontIcon Glyph="&#xE80A;" />
+                                </RadioMenuFlyoutItem.Icon>
+                            </RadioMenuFlyoutItem>
+                            <RadioMenuFlyoutItem x:Name="ViewMediumItem" Text="中アイコン" GroupName="View" Tag="Medium" Click="ViewMode_Click" KeyboardAcceleratorTextOverride="Ctrl+Shift+3">
+                                <RadioMenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE80A;" />
+                                </RadioMenuFlyoutItem.Icon>
+                            </RadioMenuFlyoutItem>
+                            <RadioMenuFlyoutItem x:Name="ViewSmallItem" Text="小アイコン" GroupName="View" Tag="Small" Click="ViewMode_Click" KeyboardAcceleratorTextOverride="Ctrl+Shift+4">
+                                <RadioMenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE8A9;" />
+                                </RadioMenuFlyoutItem.Icon>
+                            </RadioMenuFlyoutItem>
+                            <RadioMenuFlyoutItem x:Name="ViewListItem" Text="一覧" GroupName="View" Tag="List" Click="ViewMode_Click" KeyboardAcceleratorTextOverride="Ctrl+Shift+5">
+                                <RadioMenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE8FD;" />
                                 </RadioMenuFlyoutItem.Icon>
                             </RadioMenuFlyoutItem>
                             <RadioMenuFlyoutItem x:Name="ViewDetailsItem" Text="詳細" GroupName="View" Tag="Details" Click="ViewMode_Click" IsChecked="True" KeyboardAcceleratorTextOverride="Ctrl+Shift+6">
@@ -351,33 +457,6 @@
                     DragLeave="FileList_DragLeave"
                     Drop="FileList_Drop"
                     SelectionChanged="FileList_SelectionChanged">
-                    <GridView.ItemTemplate>
-                        <DataTemplate x:DataType="models:FileItem">
-                            <StackPanel Width="120" Padding="4,8,4,6" Spacing="6">
-                                <Grid Width="96" Height="96" Opacity="{x:Bind IconOpacity}">
-                                    <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="Uniform" VerticalAlignment="Bottom" />
-                                    <FontIcon Glyph="{x:Bind Glyph}" FontSize="56" Visibility="{x:Bind GlyphVisibility, Mode=OneWay}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                                </Grid>
-                                <TextBlock
-                                    Text="{x:Bind DisplayName, Mode=OneWay}"
-                                    TextAlignment="Center"
-                                    TextWrapping="Wrap"
-                                    MaxLines="2"
-                                    TextTrimming="CharacterEllipsis"
-                                    Visibility="{x:Bind NameVisibility, Mode=OneWay}" />
-                                <TextBox
-                                    x:Name="RenameBox"
-                                    Text="{x:Bind DisplayName}"
-                                    TextAlignment="Center"
-                                    TextWrapping="Wrap"
-                                    MinHeight="26"
-                                    Padding="4,2"
-                                    Visibility="{x:Bind RenameVisibility, Mode=OneWay}"
-                                    KeyDown="RenameBox_KeyDown"
-                                    LostFocus="RenameBox_LostFocus" />
-                            </StackPanel>
-                        </DataTemplate>
-                    </GridView.ItemTemplate>
                 </GridView>
 
                 <ProgressRing x:Name="LoadingRing" Grid.Row="1" IsActive="False" Width="32" Height="32" />

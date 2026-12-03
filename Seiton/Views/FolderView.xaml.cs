@@ -43,6 +43,9 @@ public sealed partial class FolderView : UserControl
     {
         Details,
         Large,
+        Medium,
+        Small,
+        List,
     }
 
     private ViewMode _viewMode;
@@ -77,7 +80,27 @@ public sealed partial class FolderView : UserControl
         FileGrid.Visibility = details ? Visibility.Collapsed : Visibility.Visible;
         ViewButtonIcon.Glyph = details ? "" : "";
         ViewDetailsItem.IsChecked = details;
-        ViewLargeItem.IsChecked = !details;
+        ViewLargeItem.IsChecked = _viewMode == ViewMode.Large;
+        ViewMediumItem.IsChecked = _viewMode == ViewMode.Medium;
+        ViewSmallItem.IsChecked = _viewMode == ViewMode.Small;
+        ViewListItem.IsChecked = _viewMode == ViewMode.List;
+        if (details) return;
+
+        // 一覧以外は同じ GridView を、項目テンプレートと並べ方だけ替えて使う
+        FileGrid.ItemTemplate = (DataTemplate)Resources[_viewMode switch
+        {
+            ViewMode.Medium => "MediumItemTemplate",
+            ViewMode.Small or ViewMode.List => "SmallItemTemplate",
+            _ => "LargeItemTemplate",
+        }];
+
+        // 一覧は上から下へ並べて右へ続ける（横スクロール）。それ以外は左から右へ並べて下へ続ける（縦スクロール）
+        var columns = _viewMode == ViewMode.List;
+        FileGrid.ItemsPanel = (ItemsPanelTemplate)Resources[columns ? "WrapColumnsPanel" : "WrapRowsPanel"];
+        ScrollViewer.SetHorizontalScrollMode(FileGrid, columns ? ScrollMode.Enabled : ScrollMode.Disabled);
+        ScrollViewer.SetHorizontalScrollBarVisibility(FileGrid, columns ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled);
+        ScrollViewer.SetVerticalScrollMode(FileGrid, columns ? ScrollMode.Disabled : ScrollMode.Enabled);
+        ScrollViewer.SetVerticalScrollBarVisibility(FileGrid, columns ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
     }
 
     private static bool IsInside(DependencyObject element, DependencyObject ancestor)
@@ -96,6 +119,9 @@ public sealed partial class FolderView : UserControl
 
     private void ViewLarge_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { SetViewMode(ViewMode.Large); a.Handled = true; }
     private void ViewDetails_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { SetViewMode(ViewMode.Details); a.Handled = true; }
+    private void ViewMedium_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { SetViewMode(ViewMode.Medium); a.Handled = true; }
+    private void ViewSmall_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { SetViewMode(ViewMode.Small); a.Handled = true; }
+    private void ViewList_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a) { SetViewMode(ViewMode.List); a.Handled = true; }
 
     // ---- 並べ替え ----
 
@@ -1375,7 +1401,8 @@ public sealed partial class FolderView : UserControl
     {
         if (args.InRecycleQueue || args.Item is not FileItem item) return;
 
-        if (sender == FileGrid)
+        // 大・中アイコンはサムネイル、小アイコン・一覧・詳細は 16〜20px のアイコン
+        if (sender == FileGrid && _viewMode is ViewMode.Large or ViewMode.Medium)
         {
             if (item.ThumbnailRequested) return;
             item.ThumbnailRequested = true;
