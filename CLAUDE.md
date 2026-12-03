@@ -39,6 +39,7 @@ dotnet build D:\tools\seiton\Seiton -nologo -v q
 
 - 元に戻す（Ctrl+Z）はシェルの取り消し記録を呼べない（「元に戻す」はエクスプローラーの表示部分が出す項目で、フォルダー背景メニューには undo が無い）ため、IFileOperationProgressSink で実際にできたパスを記録する自前のスタックで実装している。対象はコピー・移動・名前変更・新規フォルダー・ごみ箱への削除（ごみ箱の中のパスから元へ移動して戻す）。Shift+Delete とシェルの場所の削除は対象外。
 - ListView は F2 / Enter / 文字キーを自分で処理してしまうので、一覧のキーは `PreviewKeyDown` で受ける。Ctrl+V は UserControl のアクセラレーター（空のフォルダーでも効かせるため）。
+- エクスプローラーなど外部アプリからのドラッグは `DataView.RequestedOperation` が `None` で届く（形式は `FileDrop` や `Shell IDList Array` で `StorageItems` として読める）。`ChooseOperation` は `None` をコピー・移動とも許可として扱う。これを許可なしと見ると、常にドロップ不可になる。
 - ドラッグ中は `OriginalSource` が一覧になるため、ドロップ先は `VisualTreeHelper.FindElementsInHostCoordinates` でポインター位置から行を探す。
 - TreeView はデータ モード（`ItemsSource`）。展開済みの子は内部の `TreeViewList`（ListView）に並ぶので、選択・スクロールはそこから行う（`SyncTreeAsync`）。`CanDragItems=False` / `CanReorderItems=False` が必須。
 - 一覧のアイコン・サムネイルは表示された行だけ `ContainerContentChanging` で遅延取得。
@@ -68,7 +69,7 @@ dotnet build D:\tools\seiton\Seiton -nologo -v q
 
 未確認・未対応:
 - スマホ（ポータブル デバイス / Pixel 8）は、実機をつないでの確認がまだ。仕組みはごみ箱（シェルの名前空間）で検証済み。
-- ツリーへのドラッグ＆ドロップ、Shift+Delete、Alt+Enter、エクスプローラー相互のドラッグは未検証。Ctrl+X は切り取りボタンと同じ処理（`CutSelection`）だが、どちらも個別には試していない。
+- ツリーへのドラッグ＆ドロップ、Shift+Delete、Alt+Enter、Seiton からエクスプローラーへのドラッグは未検証。エクスプローラーから Seiton へのドラッグ＆ドロップは確認済み。Ctrl+X は切り取りボタンと同じ処理（`CutSelection`）だが、どちらも個別には試していない。
 - 列の追加（作成日時・拡張子など）と列幅の変更、小アイコン・一覧・コンテンツなどの表示形式、「新規作成」のショートカット等、ホーム（ピン留め・最近使った項目）、2 ペインは未対応。
 - シェルの場所のタブは、次回起動時に復元されない。
 - ごみ箱の中身は名前が元のフルパスで出る。

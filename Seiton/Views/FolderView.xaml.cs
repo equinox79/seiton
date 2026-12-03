@@ -1216,6 +1216,7 @@ public sealed partial class FolderView : UserControl
 
     private void FileList_DragLeave(object sender, DragEventArgs e) => _externalDragPaths = null;
 
+
     private async void FileList_DragOver(object sender, DragEventArgs e)
     {
         e.AcceptedOperation = DataPackageOperation.None;
@@ -1324,6 +1325,10 @@ public sealed partial class FolderView : UserControl
         IReadOnlyList<string> sources, string target)
     {
         if (sources.Count == 0) return DataPackageOperation.None;
+
+        // エクスプローラーなど外部のアプリからのドラッグは、許可する操作が None で届く。
+        // その場合は制限なしとして扱う（実際に使える操作は OLE がドラッグ元の許可と突き合わせる）
+        if (allowed == DataPackageOperation.None) allowed = DataPackageOperation.Copy | DataPackageOperation.Move;
 
         var targetWithSep = Path.TrimEndingDirectorySeparator(target) + Path.DirectorySeparatorChar;
         foreach (var source in sources)
