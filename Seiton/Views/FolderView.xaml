@@ -148,12 +148,26 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="260" />
             </Grid.ColumnDefinitions>
+
+            <!-- 3 段目：名前の一括変更の設定（変更案を見ているときだけ。案は一覧の「整理案」列と名前の横に出る） -->
+            <StackPanel x:Name="RenameBar" Grid.Row="2" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="8" Visibility="Collapsed" Margin="0,2,0,0">
+                <ComboBox x:Name="RenameModeBox" Width="230" SelectionChanged="RenameOptions_Changed">
+                    <ComboBoxItem Content="文字を置き換える" />
+                    <ComboBoxItem Content="「(1)」「- コピー」を取り除く" />
+                    <ComboBoxItem Content="先頭に更新日時を付ける" />
+                    <ComboBoxItem Content="名前を決めて連番にする" />
+                </ComboBox>
+                <TextBox x:Name="RenameFindBox" Width="170" PlaceholderText="探す文字" TextChanged="RenameOptions_Changed" />
+                <TextBox x:Name="RenameReplaceBox" Width="170" PlaceholderText="置き換える文字（空なら消す）" TextChanged="RenameOptions_Changed" />
+                <TextBox x:Name="RenameBaseBox" Width="200" PlaceholderText="名前（例: 旅行 → 旅行_01）" TextChanged="RenameOptions_Changed" />
+            </StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="2">
                 <Button x:Name="BackButton" Click="Back_Click" Style="{StaticResource ToolButtonStyle}" ToolTipService.ToolTip="戻る (Alt+←)">
                     <FontIcon Glyph="&#xE72B;" FontSize="14" />
@@ -280,12 +294,14 @@
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem Text="日付で振り分け（年ごと）" Click="SortByYear_Click" />
                             <MenuFlyoutItem Text="日付で振り分け（年月ごと）" Click="SortByMonth_Click" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem Text="名前の一括変更…" Click="BatchRename_Click" />
                         </MenuFlyout>
                     </DropDownButton.Flyout>
                 </DropDownButton>
                 <!-- 日付の振り分け案を見ているときだけ出る：この案のとおりに動かす -->
-                <Button x:Name="ApplyPlanButton" Visibility="Collapsed" Height="32" Padding="10,0" Click="ApplyPlan_Click" Style="{StaticResource AccentButtonStyle}" ToolTipService.ToolTip="一覧の案のとおりにファイルを移動する">
-                    <TextBlock Text="この案で実行" FontSize="12" />
+                <Button x:Name="ApplyPlanButton" Visibility="Collapsed" Height="32" Padding="10,0" Click="ApplyPlan_Click" Style="{StaticResource AccentButtonStyle}" ToolTipService.ToolTip="一覧の案を実行する（名前の一括変更では、選択した行だけ）">
+                    <TextBlock x:Name="ApplyPlanText" Text="この案で実行" FontSize="12" />
                 </Button>
                 <ToggleButton x:Name="PreviewToggle" Width="36" Height="32" Padding="0" Background="Transparent" BorderThickness="0" Click="PreviewToggle_Click" ToolTipService.ToolTip="プレビュー ウィンドウ (Alt+P)">
                     <FontIcon Glyph="&#xE8A1;" FontSize="14" />
@@ -391,6 +407,7 @@
                 <Grid x:Name="ColumnHeader" Padding="16,4,16,2">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" MinWidth="160" />
+                        <ColumnDefinition Width="0" />
                         <ColumnDefinition Width="152" />
                         <ColumnDefinition Width="0" />
                         <ColumnDefinition Width="182" />
@@ -405,7 +422,11 @@
                             </StackPanel>
                         </Button>
                     </Grid>
+                    <!-- 変更案（名前の一括変更の画面だけ出る。並べ替えはしない） -->
                     <Grid Grid.Column="1">
+                        <TextBlock Text="変更案" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </Grid>
+                    <Grid Grid.Column="2">
                         <Button Tag="Modified" Click="SortHeader_Click" Style="{StaticResource HeaderButtonStyle}" Margin="4,0,0,0">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <TextBlock x:Name="ModifiedHeaderText" Text="更新日時" />
@@ -413,7 +434,7 @@
                             </StackPanel>
                         </Button>
                     </Grid>
-                    <Grid Grid.Column="2">
+                    <Grid Grid.Column="3">
                         <Button Tag="Created" Click="SortHeader_Click" Style="{StaticResource HeaderButtonStyle}" Margin="4,0,0,0">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <TextBlock Text="作成日時" />
@@ -421,7 +442,7 @@
                             </StackPanel>
                         </Button>
                     </Grid>
-                    <Grid Grid.Column="3">
+                    <Grid Grid.Column="4">
                         <Button Tag="Type" Click="SortHeader_Click" Style="{StaticResource HeaderButtonStyle}" Margin="4,0,0,0">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <TextBlock x:Name="TypeHeaderText" Text="種類" />
@@ -429,7 +450,7 @@
                             </StackPanel>
                         </Button>
                     </Grid>
-                    <Grid Grid.Column="4">
+                    <Grid Grid.Column="5">
                         <Button Tag="Size" Click="SortHeader_Click" Style="{StaticResource HeaderButtonStyle}" HorizontalContentAlignment="Right" Margin="4,0,-8,0">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <FontIcon x:Name="SortIconSize" FontSize="10" Glyph="&#xE70E;" Visibility="Collapsed" />
@@ -437,7 +458,7 @@
                             </StackPanel>
                         </Button>
                     </Grid>
-                    <Grid Grid.Column="5">
+                    <Grid Grid.Column="6">
                         <Button Tag="Extension" Click="SortHeader_Click" Style="{StaticResource HeaderButtonStyle}" Margin="4,0,0,0">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <TextBlock Text="拡張子" />
@@ -474,6 +495,7 @@
                             <Grid Loaded="ItemRow_Loaded">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" MinWidth="160" />
+                                    <ColumnDefinition Width="0" />
                                     <ColumnDefinition Width="152" />
                                     <ColumnDefinition Width="0" />
                                     <ColumnDefinition Width="182" />
@@ -504,11 +526,12 @@
                                         KeyDown="RenameBox_KeyDown"
                                         LostFocus="RenameBox_LostFocus" />
                                 </Grid>
-                                <TextBlock Grid.Column="1" Margin="12,0,0,0" Text="{x:Bind ModifiedText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <TextBlock Grid.Column="2" Margin="12,0,0,0" Text="{x:Bind CreatedText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <TextBlock Grid.Column="3" Margin="12,0,0,0" Text="{x:Bind TypeName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <TextBlock Grid.Column="4" Margin="12,0,0,0" Text="{x:Bind SizeText}" VerticalAlignment="Center" TextAlignment="Right" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <TextBlock Grid.Column="5" Margin="12,0,0,0" Text="{x:Bind ExtensionText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Grid.Column="1" Margin="12,0,0,0" Text="{x:Bind Proposal}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" ToolTipService.ToolTip="{x:Bind Proposal}" />
+                                <TextBlock Grid.Column="2" Margin="12,0,0,0" Text="{x:Bind ModifiedText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Grid.Column="3" Margin="12,0,0,0" Text="{x:Bind CreatedText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Grid.Column="4" Margin="12,0,0,0" Text="{x:Bind TypeName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Grid.Column="5" Margin="12,0,0,0" Text="{x:Bind SizeText}" VerticalAlignment="Center" TextAlignment="Right" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Grid.Column="6" Margin="12,0,0,0" Text="{x:Bind ExtensionText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </Grid>
                         </DataTemplate>
                     </ListView.ItemTemplate>                </ListView>

@@ -6,12 +6,16 @@ namespace Seiton.Services;
 /// </summary>
 internal static class ColumnLayout
 {
+    /// <summary>「変更案」の列のキー。利用者が出し入れする列ではなく、名前の一括変更の画面のときだけ出す。</summary>
+    public const string ProposalKey = "Proposal";
+
     public sealed record Info(string Key, string Title, double DefaultWidth, double MinWidth, bool DefaultVisible);
 
     /// <summary>左から並ぶ順。添え字がそのまま Grid の列番号になる。</summary>
     public static readonly IReadOnlyList<Info> All =
     [
         new("Name", "名前", 0, 160, true),
+        new(ProposalKey, "変更案", 260, 120, false), // 名前の一括変更の画面だけに出す（FolderView が出し分ける）
         new("Modified", "更新日時", 152, 84, true),
         new("Created", "作成日時", 152, 84, false),
         new("Type", "種類", 182, 84, true),

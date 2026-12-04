@@ -133,6 +133,50 @@ internal static class FileOperations
         return log.Moved.Count;
     }
 
+    /// <summary>
+    /// 複数の項目の名前をまとめて変える（同じフォルダーの中で）。1 回の操作として記録し、Ctrl+Z で全部戻す。
+    /// 戻り値は変えられた数。途中で失敗・中止しても、変えられた分は戻せる。
+    /// </summary>
+    public static async Task<int> RenameManyAsync(IntPtr owner, IReadOnlyList<(string Path, string NewName)> plan, string label)
+    {
+        try
+        {
+            await RunAsync(owner, 0, op =>
+            {
+                foreach (var (path, newName) in plan)
+                {
+                    using var item = ShellItem.Create(path);
+                    op.RenameItem(item.Value, newName, IntPtr.Zero);
+                }
+            }, null);
+        }
+        finally
+        {
+            // 実際に変わったものだけを、元に戻す対象にする
+            var done = plan
+                .Select(p => (Old: p.Path, New: Path.Combine(Path.GetDirectoryName(p.Path)!, p.NewName)))
+                .Where(p => !string.Equals(p.Old, p.New, StringComparison.Ordinal) && Path.Exists(p.New) &&
+                            (!Path.Exists(p.Old) || string.Equals(p.Old, p.New, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+            if (done.Count > 0)
+            {
+                Push(label, o => RunAsync(o, 0, op =>
+                {
+                    foreach (var (oldPath, newPath) in done)
+                    {
+                        if (!Path.Exists(newPath)) continue;
+                        using var item = ShellItem.Create(newPath);
+                        op.RenameItem(item.Value, Path.GetFileName(oldPath), IntPtr.Zero);
+                    }
+                }, null));
+            }
+            s_lastRenameCount = done.Count;
+        }
+        return s_lastRenameCount;
+    }
+
+    private static int s_lastRenameCount;
+
     public static async Task RenameAsync(IntPtr owner, string path, string newName)
     {
         await RunAsync(owner, 0, op =>

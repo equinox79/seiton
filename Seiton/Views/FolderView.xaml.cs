@@ -40,11 +40,14 @@ public sealed partial class FolderView : UserControl
     /// <summary>「日付で振り分け」の案（フォルダー直下のファイルと、行き先のフォルダー）。対象のフォルダーは <see cref="_scanRoot"/>。</summary>
     public const string DateSortPath = "seiton:bydate";
 
-    /// <summary>フォルダーではない場所（PC・履歴・整頓の結果）。新規作成・貼り付け・監視などはできない。</summary>
-    private static bool IsVirtual(string path) => path == ComputerPath || path is HistoryPath or DuplicatesPath or EmptyFoldersPath or DateSortPath;
+    /// <summary>「名前の一括変更」の案（古い名前 → 新しい名前）。対象のフォルダーは <see cref="_scanRoot"/>。</summary>
+    public const string RenamePath = "seiton:rename";
 
-    /// <summary>整頓の結果の一覧（重複・空フォルダー・日付の振り分け案）。探したフォルダーへ「上へ」で戻れる。</summary>
-    private static bool IsTidyResult(string path) => path is DuplicatesPath or EmptyFoldersPath or DateSortPath;
+    /// <summary>フォルダーではない場所（PC・履歴・整頓の結果）。新規作成・貼り付け・監視などはできない。</summary>
+    private static bool IsVirtual(string path) => path == ComputerPath || path is HistoryPath or DuplicatesPath or EmptyFoldersPath or DateSortPath or RenamePath;
+
+    /// <summary>整頓の結果の一覧（重複・空フォルダー・日付の振り分け案・名前の変更案）。探したフォルダーへ「上へ」で戻れる。</summary>
+    private static bool IsTidyResult(string path) => path is DuplicatesPath or EmptyFoldersPath or DateSortPath or RenamePath;
 
     private readonly Stack<string> _back = new();
     private readonly Stack<string> _forward = new();
@@ -161,7 +164,7 @@ public sealed partial class FolderView : UserControl
     {
         var list = items.ToList();
         // 履歴は、列見出しで並べ替えるまで「開いた日時」の新しい順（読み込んだ順）のまま
-        if (CurrentPath is HistoryPath or DuplicatesPath or EmptyFoldersPath or DateSortPath && !_historySorted) return list;
+        if (CurrentPath is HistoryPath or DuplicatesPath or EmptyFoldersPath or DateSortPath or RenamePath && !_historySorted) return list;
         list.Sort(CompareItems);
         return list;
     }
@@ -231,7 +234,7 @@ public sealed partial class FolderView : UserControl
 
         // 見出しの右クリックで、出す列を選ぶ
         var menu = new MenuFlyout();
-        foreach (var column in ColumnLayout.All.Skip(1))
+        foreach (var column in ColumnLayout.All.Skip(1).Where(c => c.Key != ColumnLayout.ProposalKey))
         {
             var item = new ToggleMenuFlyoutItem { Text = column.Title, Tag = column };
             item.Click += (_, _) => ColumnLayout.SetVisible(column, item.IsChecked);
@@ -284,6 +287,7 @@ public sealed partial class FolderView : UserControl
                 "Modified" => i.ModifiedText,
                 "Created" => i.CreatedText,
                 "Type" => i.TypeName,
+                ColumnLayout.ProposalKey => i.Proposal,
                 "Size" => i.SizeText,
                 "Extension" => i.ExtensionText,
                 _ => "",
@@ -312,12 +316,16 @@ public sealed partial class FolderView : UserControl
         _gripColumn = null;
     }
 
-    private static void ApplyColumns(ColumnDefinitionCollection definitions)
+    /// <summary>この列を出すか。「変更案」は名前の一括変更の画面だけ、ほかは共有の設定どおり。</summary>
+    private bool IsColumnVisible(ColumnLayout.Info column) =>
+        column.Key == ColumnLayout.ProposalKey ? CurrentPath == RenamePath : ColumnLayout.IsVisible(column);
+
+    private void ApplyColumns(ColumnDefinitionCollection definitions)
     {
         for (var i = 1; i < ColumnLayout.All.Count; i++)
         {
             var column = ColumnLayout.All[i];
-            definitions[i].Width = new GridLength(ColumnLayout.IsVisible(column) ? ColumnLayout.WidthOf(column) : 0);
+            definitions[i].Width = new GridLength(IsColumnVisible(column) ? ColumnLayout.WidthOf(column) : 0);
         }
     }
 
@@ -327,7 +335,7 @@ public sealed partial class FolderView : UserControl
         ApplyColumns(ColumnHeader.ColumnDefinitions);
         foreach (var cell in ColumnHeader.Children.OfType<Grid>())
         {
-            cell.Visibility = ColumnLayout.IsVisible(ColumnLayout.All[Grid.GetColumn(cell)]) ? Visibility.Visible : Visibility.Collapsed;
+            cell.Visibility = IsColumnVisible(ColumnLayout.All[Grid.GetColumn(cell)]) ? Visibility.Visible : Visibility.Collapsed;
         }
 
         if (FileList.ItemsPanelRoot is Panel panel)
@@ -339,13 +347,13 @@ public sealed partial class FolderView : UserControl
         }
     }
 
-    private static void ApplyRowColumns(Grid row)
+    private void ApplyRowColumns(Grid row)
     {
         ApplyColumns(row.ColumnDefinitions);
         foreach (var cell in row.Children.OfType<FrameworkElement>())
         {
             var index = Grid.GetColumn(cell);
-            if (index > 0) cell.Visibility = ColumnLayout.IsVisible(ColumnLayout.All[index]) ? Visibility.Visible : Visibility.Collapsed;
+            if (index > 0) cell.Visibility = IsColumnVisible(ColumnLayout.All[index]) ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 
@@ -576,6 +584,7 @@ public sealed partial class FolderView : UserControl
             : CurrentPath == DuplicatesPath ? "重複しているファイルは見つかりませんでした。"
             : CurrentPath == EmptyFoldersPath ? "空のフォルダーは見つかりませんでした。"
             : CurrentPath == DateSortPath ? "振り分けるファイルがありません（サブフォルダー・隠しファイルは対象外です）。"
+            : CurrentPath == RenamePath ? "名前を変える項目がありません。"
             : CurrentPath == HistoryPath ? "履歴はまだありません。開いたフォルダーが新しい順に並びます（200 件まで）。"
             : "このフォルダーは空です。";
         EmptyText.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -677,7 +686,7 @@ public sealed partial class FolderView : UserControl
     private static string NormalizePath(string path)
     {
         if (string.IsNullOrWhiteSpace(path)) return ComputerPath;
-        if (ShellNamespace.IsShellPath(path) || path is HistoryPath or DuplicatesPath or EmptyFoldersPath or DateSortPath) return path; // スマホ等の解析名・履歴・整頓の結果はそのまま
+        if (ShellNamespace.IsShellPath(path) || path is HistoryPath or DuplicatesPath or EmptyFoldersPath or DateSortPath or RenamePath) return path; // スマホ等の解析名・履歴・整頓の結果はそのまま
         var full = Path.GetFullPath(path);
         return IsRoot(full) ? Path.GetPathRoot(full)! : full.TrimEnd('\\');
     }
@@ -723,6 +732,10 @@ public sealed partial class FolderView : UserControl
             else if (path == DateSortPath)
             {
                 items = await PlanDateSortAsync(cts.Token);
+            }
+            else if (path == RenamePath)
+            {
+                items = await PlanRenameAsync(cts.Token);
             }
             else if (ShellNamespace.IsShellPath(path))
             {
@@ -874,6 +887,11 @@ public sealed partial class FolderView : UserControl
 
     private async void ApplyPlan_Click(object sender, RoutedEventArgs e)
     {
+        if (CurrentPath == RenamePath)
+        {
+            await ApplyRenameAsync();
+            return;
+        }
         if (CurrentPath != DateSortPath) return;
         var root = _scanRoot;
         var plan = _sortPlan.Where(m => File.Exists(m.File.FullName))
@@ -968,7 +986,7 @@ public sealed partial class FolderView : UserControl
     private void SelectTidyCandidates()
     {
         ActiveList.SelectedItems.Clear();
-        foreach (var item in _items.Where(i => i.TypeName == TrashLabel)) ActiveList.SelectedItems.Add(item);
+        foreach (var item in _items.Where(i => i.TypeName is TrashLabel or RenameLabel)) ActiveList.SelectedItems.Add(item);
         UpdateStatus();
     }
 
@@ -984,6 +1002,12 @@ public sealed partial class FolderView : UserControl
         {
             _sortPlan = _sortPlan.Where(m => File.Exists(m.File.FullName)).ToList();
             _allItems = BuildDateSortItems();
+        }
+        else if (CurrentPath == RenamePath)
+        {
+            _renameTargets = _renameTargets.Where(t => Path.Exists(t.Path)).ToList();
+            _renameProposals = BatchRenamer.Plan(_renameTargets, CurrentRenameOptions());
+            _allItems = BuildRenameItems();
         }
         else
         {
@@ -1077,6 +1101,7 @@ public sealed partial class FolderView : UserControl
         : CurrentPath == DuplicatesPath ? "重複ファイル"
         : CurrentPath == EmptyFoldersPath ? "空フォルダー"
         : CurrentPath == DateSortPath ? "日付で振り分け"
+        : CurrentPath == RenamePath ? "名前の一括変更"
         : ShellNamespace.IsShellPath(CurrentPath) ? _shellTitle
         : IsRoot(CurrentPath) ? CurrentPath.TrimEnd('\\') : Path.GetFileName(CurrentPath);
 
@@ -1202,14 +1227,17 @@ public sealed partial class FolderView : UserControl
         UpdateFavoriteButton();
         ModifiedHeaderText.Text = CurrentPath == HistoryPath ? "開いた日時" : "更新日時";
         TypeHeaderText.Text = IsTidyResult(CurrentPath) ? "整理案" : "種類";
-        ApplyPlanButton.Visibility = CurrentPath == DateSortPath ? Visibility.Visible : Visibility.Collapsed;
-        ApplyPlanButton.IsEnabled = CurrentPath == DateSortPath;
+        ApplyPlanButton.Visibility = CurrentPath is DateSortPath or RenamePath ? Visibility.Visible : Visibility.Collapsed;
+        ApplyPlanButton.IsEnabled = CurrentPath is DateSortPath or RenamePath;
+        ApplyPlanText.Text = CurrentPath == RenamePath ? RenameLabel : "この案で実行";
+        UpdateRenameBar();
+        ApplyColumnLayout(); // 「変更案」の列は、名前の一括変更の画面だけ出す
 
         if (IsTidyResult(CurrentPath))
         {
             // 探したフォルダー › 重複ファイル／空フォルダー
             var rootName = IsRoot(_scanRoot) ? _scanRoot.TrimEnd('\\') : Path.GetFileName(_scanRoot);
-            var title = CurrentPath == DuplicatesPath ? "重複ファイル" : CurrentPath == DateSortPath ? "日付で振り分け" : "空フォルダー";
+            var title = CurrentPath == DuplicatesPath ? "重複ファイル" : CurrentPath == DateSortPath ? "日付で振り分け" : CurrentPath == RenamePath ? "名前の一括変更" : "空フォルダー";
             SetCrumbs(new List<Crumb> { new(rootName, _scanRoot), new(title, CurrentPath) });
             TitleChanged?.Invoke(this, title);
             return;
@@ -1268,6 +1296,16 @@ public sealed partial class FolderView : UserControl
                 ? "空のフォルダーはありません"
                 : $"空のフォルダー {_items.Count:N0} 個" + (selected > 0 ? $"    {selected:N0} 個を選択中" : "") + "    Delete でごみ箱へ（Ctrl+Z で戻せます）";
             if (_dupSkipped > 0) text += $"    プロジェクト等のフォルダー {_dupSkipped:N0} 個は対象外";
+        }
+        else if (CurrentPath == RenamePath)
+        {
+            var chosen = SelectedRenameProposals().Count;
+            var changes = _renameProposals.Count(p => p.Changes);
+            var problems = _renameProposals.Count(p => p.Problem is not null);
+            ApplyPlanText.Text = chosen > 0 ? $"{chosen:N0} 件を改名" : RenameLabel;
+            ApplyPlanButton.IsEnabled = chosen > 0;
+            text = $"{_renameProposals.Count:N0} 個中 {changes:N0} 個に変更案" + (problems > 0 ? $"（{problems:N0} 個は名前がぶつかるなどで実行しません）" : "") +
+                   $"    {chosen:N0} 個を選択中    「改名」で実行（Ctrl+Z でまとめて戻せます）";
         }
         else if (CurrentPath == DateSortPath)
         {
@@ -1399,7 +1437,7 @@ public sealed partial class FolderView : UserControl
             BreadcrumbPanel.Children.Add(name);
 
             // シェルの場所（スマホなど）は子を列挙できないので、「PC」だけに「>」を付ける
-            if (ShellNamespace.IsShellPath(crumb.Path) || crumb.Path is HistoryPath or DuplicatesPath or EmptyFoldersPath or DateSortPath) continue;
+            if (ShellNamespace.IsShellPath(crumb.Path) || crumb.Path is HistoryPath or DuplicatesPath or EmptyFoldersPath or DateSortPath or RenamePath) continue;
             var chevron = new Button
             {
                 Content = new FontIcon { Glyph = "", FontSize = 10 },

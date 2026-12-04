@@ -100,6 +100,9 @@ public sealed class FileItem : INotifyPropertyChanged
     /// <summary>検索結果で、検索したフォルダーから見た場所（例: "写真\2024"）。通常は空。</summary>
     public string Location { get; init; } = "";
 
+    /// <summary>「変更案」の列（名前の一括変更の画面だけ）。変わる行の新しい名前。</summary>
+    public string Proposal { get; init; } = "";
+
     public Visibility LocationVisibility => Location.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
     public string ToolTipText => Location.Length > 0 ? FullPath : Name;
