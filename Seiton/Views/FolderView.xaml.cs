@@ -37,11 +37,14 @@ public sealed partial class FolderView : UserControl
     /// <summary>「空フォルダー」（中にファイルが無いフォルダーの一覧）。探すフォルダーは <see cref="_scanRoot"/>。</summary>
     public const string EmptyFoldersPath = "seiton:empty";
 
-    /// <summary>フォルダーではない場所（PC・履歴・重複・空フォルダー）。新規作成・貼り付け・監視などはできない。</summary>
-    private static bool IsVirtual(string path) => path == ComputerPath || path is HistoryPath or DuplicatesPath or EmptyFoldersPath;
+    /// <summary>「日付で振り分け」の案（フォルダー直下のファイルと、行き先のフォルダー）。対象のフォルダーは <see cref="_scanRoot"/>。</summary>
+    public const string DateSortPath = "seiton:bydate";
 
-    /// <summary>整頓の結果の一覧（重複・空フォルダー）。探したフォルダーへ「上へ」で戻れる。</summary>
-    private static bool IsTidyResult(string path) => path is DuplicatesPath or EmptyFoldersPath;
+    /// <summary>フォルダーではない場所（PC・履歴・整頓の結果）。新規作成・貼り付け・監視などはできない。</summary>
+    private static bool IsVirtual(string path) => path == ComputerPath || path is HistoryPath or DuplicatesPath or EmptyFoldersPath or DateSortPath;
+
+    /// <summary>整頓の結果の一覧（重複・空フォルダー・日付の振り分け案）。探したフォルダーへ「上へ」で戻れる。</summary>
+    private static bool IsTidyResult(string path) => path is DuplicatesPath or EmptyFoldersPath or DateSortPath;
 
     private readonly Stack<string> _back = new();
     private readonly Stack<string> _forward = new();
@@ -158,7 +161,7 @@ public sealed partial class FolderView : UserControl
     {
         var list = items.ToList();
         // 履歴は、列見出しで並べ替えるまで「開いた日時」の新しい順（読み込んだ順）のまま
-        if (CurrentPath is HistoryPath or DuplicatesPath or EmptyFoldersPath && !_historySorted) return list;
+        if (CurrentPath is HistoryPath or DuplicatesPath or EmptyFoldersPath or DateSortPath && !_historySorted) return list;
         list.Sort(CompareItems);
         return list;
     }
@@ -572,6 +575,7 @@ public sealed partial class FolderView : UserControl
         EmptyText.Text = _filter.Length > 0 ? "検索条件に一致する項目はありません。"
             : CurrentPath == DuplicatesPath ? "重複しているファイルは見つかりませんでした。"
             : CurrentPath == EmptyFoldersPath ? "空のフォルダーは見つかりませんでした。"
+            : CurrentPath == DateSortPath ? "振り分けるファイルがありません（サブフォルダー・隠しファイルは対象外です）。"
             : CurrentPath == HistoryPath ? "履歴はまだありません。開いたフォルダーが新しい順に並びます（200 件まで）。"
             : "このフォルダーは空です。";
         EmptyText.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -673,7 +677,7 @@ public sealed partial class FolderView : UserControl
     private static string NormalizePath(string path)
     {
         if (string.IsNullOrWhiteSpace(path)) return ComputerPath;
-        if (ShellNamespace.IsShellPath(path) || path is HistoryPath or DuplicatesPath or EmptyFoldersPath) return path; // スマホ等の解析名・履歴・整頓の結果はそのまま
+        if (ShellNamespace.IsShellPath(path) || path is HistoryPath or DuplicatesPath or EmptyFoldersPath or DateSortPath) return path; // スマホ等の解析名・履歴・整頓の結果はそのまま
         var full = Path.GetFullPath(path);
         return IsRoot(full) ? Path.GetPathRoot(full)! : full.TrimEnd('\\');
     }
@@ -715,6 +719,10 @@ public sealed partial class FolderView : UserControl
             else if (path == EmptyFoldersPath)
             {
                 items = await ScanEmptyFoldersAsync(cts.Token);
+            }
+            else if (path == DateSortPath)
+            {
+                items = await PlanDateSortAsync(cts.Token);
             }
             else if (ShellNamespace.IsShellPath(path))
             {
@@ -819,6 +827,72 @@ public sealed partial class FolderView : UserControl
         Navigate(resultPath);
     }
 
+    // ---- 日付で振り分け ----
+
+    private DateSortMode _sortMode;
+    private ISet<string>? _sortOnly;                    // 選択したファイルだけを対象にするとき
+    private List<DateMove> _sortPlan = new();
+
+    private void SortByYear_Click(object sender, RoutedEventArgs e) => StartDateSort(DateSortMode.Year);
+
+    private void SortByMonth_Click(object sender, RoutedEventArgs e) => StartDateSort(DateSortMode.Month);
+
+    /// <summary>フォルダー直下のファイル（ファイルを選んでいればその選択だけ）を、更新日時の年（年月）のフォルダーへ振り分ける案を出す。</summary>
+    private void StartDateSort(DateSortMode mode)
+    {
+        if (CurrentPath != DateSortPath)
+        {
+            var selected = SelectedFileItems().Where(i => i.Kind == FileItemKind.File).Select(i => i.FullPath)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            _sortOnly = selected.Count > 0 ? selected : null;
+        }
+        _sortMode = mode;
+        if (CurrentPath == DateSortPath) _ = LoadAsync(); // 案の中で単位を切り替える
+        else StartTidyScan(DateSortPath);
+    }
+
+    private async Task<List<FileItem>> PlanDateSortAsync(CancellationToken token)
+    {
+        var root = _scanRoot;
+        var mode = _sortMode;
+        var only = _sortOnly;
+        _sortPlan = await Task.Run(() => DateSorter.Plan(root, mode, only), token);
+        return BuildDateSortItems();
+    }
+
+    /// <summary>「整理案」の列に、行き先のフォルダー名を出す。</summary>
+    private List<FileItem> BuildDateSortItems() => _sortPlan.Select(m => new FileItem
+    {
+        Name = m.File.Name,
+        FullPath = m.File.FullName,
+        Kind = FileItemKind.File,
+        Modified = m.File.LastWriteTime,
+        Created = m.File.CreationTime,
+        Size = m.File.Length,
+        TypeName = "→ " + m.FolderName,
+    }).ToList();
+
+    private async void ApplyPlan_Click(object sender, RoutedEventArgs e)
+    {
+        if (CurrentPath != DateSortPath) return;
+        var root = _scanRoot;
+        var plan = _sortPlan.Where(m => File.Exists(m.File.FullName))
+            .Select(m => (m.File.FullName, m.Destination(root))).ToList();
+        if (plan.Count == 0) return;
+
+        ApplyPlanButton.IsEnabled = false;
+        try
+        {
+            await FileOperations.MoveToFoldersAsync(Hwnd, plan, $"{plan.Count:N0} 個のファイルの振り分け");
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"振り分けできません: {ex.Message}";
+        }
+        ApplyPlanButton.IsEnabled = true;
+        Navigate(root); // 振り分けたあとのフォルダーを見せる（Ctrl+Z でまとめて戻せる）
+    }
+
     // ---- 空フォルダー ----
 
     private List<DirectoryInfo> _emptyFolders = new();
@@ -905,6 +979,11 @@ public sealed partial class FolderView : UserControl
         {
             _emptyFolders = _emptyFolders.Where(d => Directory.Exists(d.FullName)).ToList();
             _allItems = BuildEmptyItems();
+        }
+        else if (CurrentPath == DateSortPath)
+        {
+            _sortPlan = _sortPlan.Where(m => File.Exists(m.File.FullName)).ToList();
+            _allItems = BuildDateSortItems();
         }
         else
         {
@@ -997,6 +1076,7 @@ public sealed partial class FolderView : UserControl
         : CurrentPath == HistoryPath ? "履歴"
         : CurrentPath == DuplicatesPath ? "重複ファイル"
         : CurrentPath == EmptyFoldersPath ? "空フォルダー"
+        : CurrentPath == DateSortPath ? "日付で振り分け"
         : ShellNamespace.IsShellPath(CurrentPath) ? _shellTitle
         : IsRoot(CurrentPath) ? CurrentPath.TrimEnd('\\') : Path.GetFileName(CurrentPath);
 
@@ -1122,12 +1202,14 @@ public sealed partial class FolderView : UserControl
         UpdateFavoriteButton();
         ModifiedHeaderText.Text = CurrentPath == HistoryPath ? "開いた日時" : "更新日時";
         TypeHeaderText.Text = IsTidyResult(CurrentPath) ? "整理案" : "種類";
+        ApplyPlanButton.Visibility = CurrentPath == DateSortPath ? Visibility.Visible : Visibility.Collapsed;
+        ApplyPlanButton.IsEnabled = CurrentPath == DateSortPath;
 
         if (IsTidyResult(CurrentPath))
         {
             // 探したフォルダー › 重複ファイル／空フォルダー
             var rootName = IsRoot(_scanRoot) ? _scanRoot.TrimEnd('\\') : Path.GetFileName(_scanRoot);
-            var title = CurrentPath == DuplicatesPath ? "重複ファイル" : "空フォルダー";
+            var title = CurrentPath == DuplicatesPath ? "重複ファイル" : CurrentPath == DateSortPath ? "日付で振り分け" : "空フォルダー";
             SetCrumbs(new List<Crumb> { new(rootName, _scanRoot), new(title, CurrentPath) });
             TitleChanged?.Invoke(this, title);
             return;
@@ -1186,6 +1268,14 @@ public sealed partial class FolderView : UserControl
                 ? "空のフォルダーはありません"
                 : $"空のフォルダー {_items.Count:N0} 個" + (selected > 0 ? $"    {selected:N0} 個を選択中" : "") + "    Delete でごみ箱へ（Ctrl+Z で戻せます）";
             if (_dupSkipped > 0) text += $"    プロジェクト等のフォルダー {_dupSkipped:N0} 個は対象外";
+        }
+        else if (CurrentPath == DateSortPath)
+        {
+            var folders = _sortPlan.Select(m => m.FolderName).Distinct().Count();
+            text = _sortPlan.Count == 0
+                ? "振り分けるファイルはありません"
+                : $"{_sortPlan.Count:N0} 個のファイルを {folders:N0} 個のフォルダーへ振り分ける案" +
+                  (_sortOnly is null ? "" : "（選択したファイルだけ）") + "    「この案で実行」で移動（Ctrl+Z でまとめて戻せます）";
         }
         else if (CurrentPath == DuplicatesPath)
         {
@@ -1309,7 +1399,7 @@ public sealed partial class FolderView : UserControl
             BreadcrumbPanel.Children.Add(name);
 
             // シェルの場所（スマホなど）は子を列挙できないので、「PC」だけに「>」を付ける
-            if (ShellNamespace.IsShellPath(crumb.Path) || crumb.Path is HistoryPath or DuplicatesPath or EmptyFoldersPath) continue;
+            if (ShellNamespace.IsShellPath(crumb.Path) || crumb.Path is HistoryPath or DuplicatesPath or EmptyFoldersPath or DateSortPath) continue;
             var chevron = new Button
             {
                 Content = new FontIcon { Glyph = "", FontSize = 10 },

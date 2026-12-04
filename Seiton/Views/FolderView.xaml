@@ -277,9 +277,16 @@
                         <MenuFlyout Placement="Bottom">
                             <MenuFlyoutItem Text="重複ファイルを探す" Click="FindDuplicates_Click" />
                             <MenuFlyoutItem Text="空フォルダーを探す" Click="FindEmptyFolders_Click" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem Text="日付で振り分け（年ごと）" Click="SortByYear_Click" />
+                            <MenuFlyoutItem Text="日付で振り分け（年月ごと）" Click="SortByMonth_Click" />
                         </MenuFlyout>
                     </DropDownButton.Flyout>
                 </DropDownButton>
+                <!-- 日付の振り分け案を見ているときだけ出る：この案のとおりに動かす -->
+                <Button x:Name="ApplyPlanButton" Visibility="Collapsed" Height="32" Padding="10,0" Click="ApplyPlan_Click" Style="{StaticResource AccentButtonStyle}" ToolTipService.ToolTip="一覧の案のとおりにファイルを移動する">
+                    <TextBlock Text="この案で実行" FontSize="12" />
+                </Button>
                 <ToggleButton x:Name="PreviewToggle" Width="36" Height="32" Padding="0" Background="Transparent" BorderThickness="0" Click="PreviewToggle_Click" ToolTipService.ToolTip="プレビュー ウィンドウ (Alt+P)">
                     <FontIcon Glyph="&#xE8A1;" FontSize="14" />
                 </ToggleButton>

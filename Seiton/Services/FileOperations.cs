@@ -65,6 +65,74 @@ internal static class FileOperations
         }
     }
 
+    /// <summary>
+    /// 項目ごとに別のフォルダーへ移す（日付の振り分けなど）。行き先のフォルダーは無ければ作る。
+    /// 1 回の操作として記録し、Ctrl+Z で全部まとめて元に戻す（この操作で作ったフォルダーも、空なら消す）。戻り値は移せた数。
+    /// </summary>
+    public static async Task<int> MoveToFoldersAsync(IntPtr owner, IReadOnlyList<(string Source, string Folder)> plan, string label)
+    {
+        var targets = plan.Where(p => !SameFolder(Path.GetDirectoryName(p.Source), p.Folder)).ToList();
+        if (targets.Count == 0) return 0;
+
+        var createdFolders = new List<string>();
+        foreach (var folder in targets.Select(t => t.Folder).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            // 親から順に、無かったフォルダーだけを「作った」と記録する
+            var missing = new Stack<string>();
+            for (var dir = folder; !string.IsNullOrEmpty(dir) && !Directory.Exists(dir); dir = Path.GetDirectoryName(dir)) missing.Push(dir);
+            if (missing.Count == 0) continue;
+            Directory.CreateDirectory(folder);
+            createdFolders.AddRange(missing);
+        }
+
+        var log = new OperationLog();
+        try
+        {
+            await RunAsync(owner, 0, op =>
+            {
+                foreach (var (source, folder) in targets)
+                {
+                    using var item = ShellItem.Create(source);
+                    using var dest = ShellItem.Create(folder);
+                    op.MoveItem(item.Value, dest.Value, null, IntPtr.Zero);
+                }
+            }, log);
+        }
+        finally
+        {
+            var moved = log.Moved.ToList();
+            if (moved.Count > 0)
+            {
+                Push(label, async o =>
+                {
+                    await MoveBackAsync(o, moved);
+                    // 深い方から、空になったものだけ消す
+                    foreach (var dir in createdFolders.OrderByDescending(d => d.Length))
+                    {
+                        try
+                        {
+                            if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            // 使われていれば残す
+                        }
+                    }
+                });
+            }
+            else
+            {
+                // 何も移せなかったなら、作ったフォルダーを片付ける
+                foreach (var dir in createdFolders.OrderByDescending(d => d.Length))
+                {
+                    try { if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                }
+            }
+        }
+        return log.Moved.Count;
+    }
+
     public static async Task RenameAsync(IntPtr owner, string path, string newName)
     {
         await RunAsync(owner, 0, op =>
