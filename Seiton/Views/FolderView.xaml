@@ -163,6 +163,7 @@
                     <ComboBoxItem Content="「(1)」「- コピー」を取り除く" />
                     <ComboBoxItem Content="先頭に更新日時を付ける" />
                     <ComboBoxItem Content="名前を決めて連番にする" />
+                    <ComboBoxItem Content="中身を読んで名前を付ける（AI）" />
                 </ComboBox>
                 <TextBox x:Name="RenameFindBox" Width="170" PlaceholderText="探す文字" TextChanged="RenameOptions_Changed" />
                 <TextBox x:Name="RenameReplaceBox" Width="170" PlaceholderText="置き換える文字（空なら消す）" TextChanged="RenameOptions_Changed" />

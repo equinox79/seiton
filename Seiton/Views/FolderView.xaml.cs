@@ -1231,6 +1231,7 @@ public sealed partial class FolderView : UserControl
         ApplyPlanButton.IsEnabled = CurrentPath is DateSortPath or RenamePath;
         ApplyPlanText.Text = CurrentPath == RenamePath ? RenameLabel : "この案で実行";
         UpdateRenameBar();
+        if (CurrentPath != RenamePath) StopAi(); // 名前の一括変更の画面を離れたら、AI の処理も止める
         ApplyColumnLayout(); // 「変更案」の列は、名前の一括変更の画面だけ出す
 
         if (IsTidyResult(CurrentPath))
@@ -1306,6 +1307,7 @@ public sealed partial class FolderView : UserControl
             ApplyPlanButton.IsEnabled = chosen > 0;
             text = $"{_renameProposals.Count:N0} 個中 {changes:N0} 個に変更案" + (problems > 0 ? $"（{problems:N0} 個は名前がぶつかるなどで実行しません）" : "") +
                    $"    {chosen:N0} 個を選択中    「改名」で実行（Ctrl+Z でまとめて戻せます）";
+            if (_aiStatus.Length > 0) text = _aiStatus + "    " + text;
         }
         else if (CurrentPath == DateSortPath)
         {

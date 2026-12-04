@@ -33,6 +33,8 @@ public sealed partial class FolderView
                 .ToList();
             if (_renameTargets.Count == 0) return;
 
+            StopAi();
+            _aiNames.Clear();
             _renameBarSync = true;
             RenameModeBox.SelectedIndex = (int)RenameMode.RemoveCopy; // ComboBox の並びは RenameMode の定義順
             RenameFindBox.Text = RenameReplaceBox.Text = RenameBaseBox.Text = "";
@@ -47,7 +49,71 @@ public sealed partial class FolderView
 
     private RenameOptions CurrentRenameOptions() => new(
         (RenameMode)Math.Max(0, RenameModeBox.SelectedIndex),
-        RenameFindBox.Text, RenameReplaceBox.Text, RenameBaseBox.Text.Trim());
+        RenameFindBox.Text, RenameReplaceBox.Text, RenameBaseBox.Text.Trim(), _aiNames);
+
+    // ---- 中身を読んで名前を付ける（ローカルの LLM。Ollama） ----
+
+    private readonly Dictionary<string, string?> _aiNames = new(StringComparer.OrdinalIgnoreCase); // null は中身を読めない
+    private CancellationTokenSource? _aiCts;
+    private string _aiStatus = "";
+
+    private bool IsAiMode => RenameModeBox.SelectedIndex == (int)RenameMode.Ai;
+
+    private void StopAi()
+    {
+        _aiCts?.Cancel();
+        _aiCts = null;
+        _aiStatus = "";
+    }
+
+    /// <summary>まだ考えていない項目を、1 つずつ LLM に頼む。1 件終わるたびに一覧へ反映する（選択は崩さない）。</summary>
+    private async void StartAiNaming()
+    {
+        StopAi();
+        var pending = _renameTargets.Where(t => !_aiNames.ContainsKey(t.Path)).ToList();
+        if (pending.Count == 0) return;
+
+        var cts = new CancellationTokenSource();
+        _aiCts = cts;
+        var token = cts.Token;
+        try
+        {
+            _aiStatus = "AI（Ollama）の準備を確認しています…";
+            RefreshRenameList(keepSelection: true);
+            if (await OllamaClient.CheckAsync(token) is { } problem)
+            {
+                _aiStatus = $"AI を使えません: {problem}";
+                RefreshRenameList(keepSelection: true);
+                _aiCts = null;
+                return;
+            }
+
+            var done = 0;
+            foreach (var target in pending)
+            {
+                token.ThrowIfCancellationRequested();
+                _aiStatus = $"AI が中身を読んでいます… {done:N0} / {pending.Count:N0} 件";
+                RefreshRenameList(keepSelection: true);
+
+                string? name;
+                try { name = await AiNamer.SuggestAsync(target.Path, token); }
+                catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or IOException) { name = null; }
+                _aiNames[target.Path] = name;
+                done++;
+            }
+            _aiStatus = $"AI が {done:N0} 件を読み終えました";
+        }
+        catch (OperationCanceledException)
+        {
+            return; // 別のやり方に切り替えた・画面を離れた
+        }
+        catch (Exception ex)
+        {
+            _aiStatus = $"AI を使えません: {ex.Message}";
+        }
+        if (_aiCts == cts) _aiCts = null;
+        RefreshRenameList(keepSelection: true);
+    }
 
     private void UpdateRenameBar()
     {
@@ -63,10 +129,32 @@ public sealed partial class FolderView
         if (_renameBarSync) return;
         UpdateRenameBar();
         if (CurrentPath != RenamePath) return;
+
+        if (IsAiMode && ReferenceEquals(sender, RenameModeBox)) StartAiNaming();
+        else if (!IsAiMode) StopAi();
+        RefreshRenameList(keepSelection: false);
+    }
+
+    /// <summary>案を作り直して一覧に反映する。<paramref name="keepSelection"/> なら、利用者が外した選択は外したままにして、新しく変わる行だけを選ぶ。</summary>
+    private void RefreshRenameList(bool keepSelection)
+    {
+        if (CurrentPath != RenamePath) return;
+        var selectedBefore = SelectedFileItems().Select(i => i.FullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var changedBefore = _renameProposals.Where(p => p.Changes).Select(p => p.Target.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         _renameProposals = BatchRenamer.Plan(_renameTargets, CurrentRenameOptions());
         _allItems = BuildRenameItems();
         SetItems(Sort(Filter(_allItems)));
-        SelectTidyCandidates();
+        if (keepSelection)
+        {
+            ActiveList.SelectedItems.Clear();
+            foreach (var item in _items.Where(i => i.TypeName == RenameLabel && (selectedBefore.Contains(i.FullPath) || !changedBefore.Contains(i.FullPath))))
+                ActiveList.SelectedItems.Add(item);
+        }
+        else
+        {
+            SelectTidyCandidates();
+        }
         UpdateEmptyText();
         UpdateStatus();
     }
@@ -90,7 +178,10 @@ public sealed partial class FolderView
             Modified = p.Target.Modified,
             Created = info.Exists ? info.CreationTime : null,
             Size = info is FileInfo fi && fi.Exists ? fi.Length : null,
-            TypeName = p.Problem is not null ? $"✕ {p.Problem}" : p.Changes ? RenameLabel : "変わりません",
+            TypeName = p.Problem is not null ? $"✕ {p.Problem}"
+                : p.Changes ? RenameLabel
+                : IsAiMode && _aiCts is not null && !_aiNames.ContainsKey(p.Target.Path) ? "考え中…"
+                : "変わりません",
         };
     }).ToList();
 
@@ -105,6 +196,7 @@ public sealed partial class FolderView
     {
         var plan = SelectedRenameProposals().Select(p => (p.Target.Path, p.NewName)).ToList();
         if (plan.Count == 0) return;
+        StopAi(); // 考え中のものは打ち切る
 
         ApplyPlanButton.IsEnabled = false;
         try

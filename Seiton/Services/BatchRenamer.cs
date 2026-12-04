@@ -8,9 +8,12 @@ internal enum RenameMode
     RemoveCopy,  // 「(1)」「- コピー」を取り除く
     DatePrefix,  // 先頭に更新日時を付ける
     Numbering,   // 名前を決めて連番にする
+    Ai,          // 中身を読んで、ローカルの LLM が名前を考える（結果は AiNames に入る）
 }
 
-internal sealed record RenameOptions(RenameMode Mode, string Find = "", string Replacement = "", string BaseName = "");
+/// <param name="AiNames">Ai のとき、パス → LLM が考えた名前（拡張子なし）。値が null は「中身を読めない」、キーが無いのは「まだ考え中」。</param>
+internal sealed record RenameOptions(RenameMode Mode, string Find = "", string Replacement = "", string BaseName = "",
+    IReadOnlyDictionary<string, string?>? AiNames = null);
 
 /// <summary>名前を変える対象 1 つ。</summary>
 internal sealed record RenameTarget(string Path, bool IsFolder, DateTime Modified)
@@ -51,6 +54,7 @@ internal static class BatchRenamer
                 RenameMode.RemoveCopy => CopySuffix.Replace(stem, "").TrimEnd(),
                 RenameMode.DatePrefix => LeadingDate.IsMatch(stem) ? stem : $"{t.Modified:yyyy-MM-dd}_{stem}",
                 RenameMode.Numbering => options.BaseName.Length == 0 ? stem : $"{options.BaseName}_{(i + 1).ToString().PadLeft(digits, '0')}",
+                RenameMode.Ai => options.AiNames is not null && options.AiNames.TryGetValue(t.Path, out var ai) && ai is not null ? ai : stem,
                 _ => stem,
             };
             proposals.Add((t, newStem + ext));
@@ -67,7 +71,8 @@ internal static class BatchRenamer
         {
             var dir = Path.GetDirectoryName(target.Path) ?? "";
             string? problem = null;
-            if (string.Equals(newName, target.Name, StringComparison.Ordinal)) problem = null; // 変わらない
+            if (options.Mode == RenameMode.Ai && options.AiNames is not null && options.AiNames.TryGetValue(target.Path, out var aiName) && aiName is null) problem = "中身を読めません";
+            else if (string.Equals(newName, target.Name, StringComparison.Ordinal)) problem = null; // 変わらない
             else if (newName.Length == 0 || newName.All(c => c == '.' || char.IsWhiteSpace(c))) problem = "名前が空になります";
             else if (newName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) problem = "使えない文字が含まれます";
             else if (newNames[(dir, newName)] > 1) problem = "ほかの案と同じ名前になります";
