@@ -217,13 +217,12 @@ public sealed partial class FolderView : UserControl
 
     private void InitColumnHeader()
     {
-        // 名前以外の見出しの左端に、幅を変えるつまみを付ける。名前の列が残りの幅を受け持つので、左端を動かすとカーソルと境目が一致する
+        // 各見出しの右端に、幅を変えるつまみを付ける（右へドラッグで広がる。最後の列より右は空き）
         foreach (var cell in ColumnHeader.Children.OfType<Grid>().ToList())
         {
             var index = Grid.GetColumn(cell);
-            if (index == 0) continue;
 
-            var grip = new ColumnGrip { Width = 10, HorizontalAlignment = HorizontalAlignment.Left, Tag = ColumnLayout.All[index] };
+            var grip = new ColumnGrip { Width = 10, HorizontalAlignment = HorizontalAlignment.Right, Tag = ColumnLayout.All[index] };
             grip.PointerPressed += Grip_PointerPressed;
             grip.PointerMoved += Grip_PointerMoved;
             grip.PointerReleased += Grip_PointerReleased;
@@ -257,9 +256,8 @@ public sealed partial class FolderView : UserControl
         _gripMaxWidth = MaxWidthOf(column);
     }
 
-    /// <summary>名前の列が最小幅になるところまで、その列を広げられる幅。</summary>
-    private double MaxWidthOf(ColumnLayout.Info column) =>
-        Math.Max(column.MinWidth, ColumnLayout.WidthOf(column) + Math.Max(0, ColumnHeader.ColumnDefinitions[0].ActualWidth - ColumnLayout.All[0].MinWidth));
+    /// <summary>列を広げられる上限の幅。</summary>
+    private static double MaxWidthOf(ColumnLayout.Info column) => 1200;
 
     /// <summary>境目のダブルクリック：見出しと表示中の項目がちょうど収まる幅にする（エクスプローラーと同じ）。</summary>
     private void Grip_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
@@ -284,6 +282,7 @@ public sealed partial class FolderView : UserControl
         var longest = _items
             .Select(i => column.Key switch
             {
+                "Name" => i.DisplayName,
                 "Modified" => i.ModifiedText,
                 "Created" => i.CreatedText,
                 "Type" => i.TypeName,
@@ -298,7 +297,7 @@ public sealed partial class FolderView : UserControl
             .OrderByDescending(t => t.Length)
             .Take(60);
 
-        var content = longest.Select(t => TextWidth(t, 14)).DefaultIfEmpty(0).Max() + 12 + 12; // 左の余白 + 右の余白
+        var content = longest.Select(t => TextWidth(t, 14)).DefaultIfEmpty(0).Max() + 12 + 12 + (column.Key == "Name" ? 40 : 0); // 左の余白 + 右の余白（名前はアイコンの分も）
         var header = TextWidth(column.Title, 12) + 4 + 8 + 8 + 22; // 見出しボタンの余白 + 並べ替えの矢印
         return Math.Ceiling(Math.Max(content, header));
     }
@@ -306,7 +305,7 @@ public sealed partial class FolderView : UserControl
     private void Grip_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
         if (_gripColumn is not { } column) return;
-        var delta = _gripStartX - e.GetCurrentPoint(ColumnHeader).Position.X; // 左へ動かすと広がる
+        var delta = e.GetCurrentPoint(ColumnHeader).Position.X - _gripStartX; // 右へ動かすと広がる
         ColumnLayout.SetWidth(column, Math.Clamp(_gripStartWidth + delta, column.MinWidth, Math.Max(column.MinWidth, _gripMaxWidth)));
     }
 
@@ -323,7 +322,7 @@ public sealed partial class FolderView : UserControl
 
     private void ApplyColumns(ColumnDefinitionCollection definitions)
     {
-        for (var i = 1; i < ColumnLayout.All.Count; i++)
+        for (var i = 0; i < ColumnLayout.All.Count; i++)
         {
             var column = ColumnLayout.All[i];
             definitions[i].Width = new GridLength(IsColumnVisible(column) ? ColumnLayout.WidthOf(column) : 0);
@@ -1822,7 +1821,17 @@ public sealed partial class FolderView : UserControl
 
     private void FileList_DragItemsStarting(object sender, DragItemsStartingEventArgs e)
     {
-        var items = e.Items.OfType<FileItem>().Where(i => i.Kind != FileItemKind.Drive).ToList();
+        var all = e.Items.OfType<FileItem>().ToList();
+        var items = all.Where(i => i.Kind != FileItemKind.Drive).ToList();
+        if (items.Count == 0 && all.Count > 0 && all.All(i => i.Kind == FileItemKind.Drive))
+        {
+            // ドライブだけのドラッグは、お気に入りへの登録専用（移動・コピーはさせない）
+            _draggingPaths = all.Select(i => i.FullPath).ToList();
+            _draggingDrives = true;
+            e.Data.RequestedOperation = DataPackageOperation.Link;
+            e.Data.SetText(string.Join("\r\n", _draggingPaths));
+            return;
+        }
         if (items.Count == 0 || items.Any(i => i.IsRenaming))
         {
             e.Cancel = true;
@@ -1861,7 +1870,13 @@ public sealed partial class FolderView : UserControl
         });
     }
 
-    private void FileList_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args) => _draggingPaths = null;
+    private bool _draggingDrives; // ドライブだけを持ち出し中（お気に入りの見出しにだけ落とせる）
+
+    private void FileList_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args)
+    {
+        _draggingPaths = null;
+        _draggingDrives = false;
+    }
 
     private void FileList_DragLeave(object sender, DragEventArgs e) => _externalDragPaths = null;
 
@@ -1869,6 +1884,12 @@ public sealed partial class FolderView : UserControl
     private async void FileList_DragOver(object sender, DragEventArgs e)
     {
         e.AcceptedOperation = DataPackageOperation.None;
+        if (_draggingDrives)
+        {
+            // ドライブはお気に入りの見出しにだけ落とせる
+            if (ReferenceEquals(sender, NavTree)) await TryFavoriteDragOverAsync(e);
+            return;
+        }
         if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
         if (ReferenceEquals(sender, NavTree) && await TryFavoriteDragOverAsync(e)) return; // お気に入りの見出しへ
         if (GetDropTarget(sender, e) is not (string targetPath, string targetName)) return;
@@ -1894,6 +1915,7 @@ public sealed partial class FolderView : UserControl
     private async void FileList_Drop(object sender, DragEventArgs e)
     {
         if (ReferenceEquals(sender, NavTree) && await TryFavoriteDropAsync(e)) return; // お気に入りの見出しへ
+        if (_draggingDrives) return; // ドライブは移動・コピーさせない
         if (GetDropTarget(sender, e) is not (string targetPath, _)) return;
 
         List<string> sources;

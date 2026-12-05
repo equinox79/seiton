@@ -24,6 +24,12 @@ internal sealed class AppSettings
     /// <summary>お気に入りのフォルダー（並び順どおり）。</summary>
     public List<string> Favorites { get; set; } = new();
 
+    /// <summary>左ペイン（フォルダー ツリー）の幅。</summary>
+    public double NavPaneWidth { get; set; } = 250;
+
+    /// <summary>ツリーの「お気に入り」を畳んでいるか。</summary>
+    public bool FavoritesCollapsed { get; set; }
+
     /// <summary>最近開いたフォルダー（新しい順）。</summary>
     public List<HistoryEntry> History { get; set; } = new();
 

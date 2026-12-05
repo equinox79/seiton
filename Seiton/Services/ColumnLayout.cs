@@ -2,7 +2,7 @@ namespace Seiton.Services;
 
 /// <summary>
 /// 詳細表示の列（どの列を出すか、幅）。全タブで共有し、AppSettings に保存する。
-/// 名前の列は常に出し、残りの幅を使う（幅は持たない）。それ以外は幅を変えられる。
+/// 名前の列は常に出す。どの列も幅を変えられ、最後の列より右は空き（エクスプローラーと同じ）。
 /// </summary>
 internal static class ColumnLayout
 {
@@ -17,7 +17,7 @@ internal static class ColumnLayout
     /// <summary>左から並ぶ順。添え字がそのまま Grid の列番号になる。</summary>
     public static readonly IReadOnlyList<Info> All =
     [
-        new("Name", "名前", 0, 160, true),
+        new("Name", "名前", 320, 120, true),
         new(ProposalKey, "変更案", 260, 120, false), // 名前の一括変更の画面だけに出す（FolderView が出し分ける）
         new("Modified", "更新日時", 152, 84, true),
         new("Created", "作成日時", 152, 84, false),
@@ -37,7 +37,7 @@ internal static class ColumnLayout
 
     public static bool IsVisible(Info column) => column.Key == "Name" || s_visible.Contains(column.Key);
 
-    /// <summary>名前以外の列の幅（最小幅以上に丸める）。</summary>
+    /// <summary>列の幅（最小幅以上に丸める）。</summary>
     public static double WidthOf(Info column) =>
         Math.Max(column.MinWidth, s_widths.TryGetValue(column.Key, out var width) ? width : column.DefaultWidth);
 

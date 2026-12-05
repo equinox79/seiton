@@ -21,6 +21,18 @@ internal static class Favorites
 
     public static bool Contains(string path) => Paths.Any(p => Same(p, path));
 
+    /// <summary>ツリーの「お気に入り」を畳んでいるか（全タブ共通。設定に保存する）。</summary>
+    public static bool Collapsed
+    {
+        get => AppSettings.Current.FavoritesCollapsed;
+        set
+        {
+            if (AppSettings.Current.FavoritesCollapsed == value) return;
+            AppSettings.Current.FavoritesCollapsed = value;
+            Commit();
+        }
+    }
+
     public static void Add(string path)
     {
         if (Contains(path)) return;

@@ -65,7 +65,7 @@ dotnet build D:\tools\seiton\Seiton -nologo -v q
 - ドラッグ中は `OriginalSource` が一覧になるため、ドロップ先は `VisualTreeHelper.FindElementsInHostCoordinates` でポインター位置から行を探す。
 - TreeView はデータ モード（`ItemsSource`）。展開済みの子は内部の `TreeViewList`（ListView）に並ぶので、選択・スクロールはそこから行う（`SyncTreeAsync`）。`CanDragItems=False` / `CanReorderItems=False` が必須。
 - 一覧のアイコン・サムネイルは表示された行だけ `ContainerContentChanging` で遅延取得。
-- 詳細表示の列幅は、見出し（`ColumnHeader`）と各行（テンプレートの Grid）の `ColumnDefinition` を、`ApplyColumnLayout` / `ApplyRowColumns` が実行時に同じ値へ揃える（行は `Loaded` と `ContainerContentChanging` で適用。再利用された行にも当てるため）。名前の列が残りの幅（`*`）を受け持ち、それ以外はピクセル幅。幅を変えるつまみ（`ColumnGrip`）は名前以外の見出しの左端に付く（左へドラッグで広がる）。境目のダブルクリックで、見出しと表示中の項目（文字数の多い 60 件）に合わせた幅にする（`FittingWidth`）。見出しの右クリックで出す列を選ぶ。
+- 詳細表示の列幅は、見出し（`ColumnHeader`）と各行（テンプレートの Grid）の `ColumnDefinition` を、`ApplyColumnLayout` / `ApplyRowColumns` が実行時に同じ値へ揃える（行は `Loaded` と `ContainerContentChanging` で適用。再利用された行にも当てるため）。全列がピクセル幅（名前は既定 320）で、最後に空の `*` 列を足してあり、最後の列より右は空き（エクスプローラーと同じ）。幅を変えるつまみ（`ColumnGrip`）は各見出しの右端に付く（右へドラッグで広がる）。境目のダブルクリックで、見出しと表示中の項目（文字数の多い 60 件）に合わせた幅にする（`FittingWidth`）。見出しの右クリックで出す列を選ぶ。
 - マウスの戻る／進むボタンは、一覧が先にクリックを処理するため `AddHandler(PointerPressedEvent, ..., handledEventsToo: true)` で受ける。
 - 大・中アイコンはサムネイル、小アイコン・一覧・詳細はアイコンを取得する（`ContainerContentChanging` で表示モードを見て分ける）。一覧（`ViewMode.List`）は `ItemsWrapGrid` を縦詰めにし、横スクロールだけを有効にしている。
 - 隠し・システム フォルダーは一覧では半透明で出し、ツリーには出さない。ただし表示中のフォルダーへ向かう途中の隠しフォルダー（例: `AppData`）だけは、ツリーの選択が現在地とずれないよう加える（`EnumerateSubfolders` の `alsoInclude`。別の場所へ移動して再読み込みすると消える）。「隠しファイルを表示」をオフにすると一覧からも除く（`Filter`。既定はオン）。
@@ -74,7 +74,7 @@ dotnet build D:\tools\seiton\Seiton -nologo -v q
 - `SplitButton.Click` はイベント引数が `SplitButtonClickEventArgs`（通常の `Button` と型が違う）。
 - パンくずは `BreadcrumbBar` ではなく、`SetCrumbs` が項目ボタンと「>」ボタンを `StackPanel`（`ScrollViewer` 内）に並べる自前の実装。`BreadcrumbBar` の区切りは押せないため。「>」は `ShowCrumbMenuAsync` でその場所のサブフォルダー（「PC」はドライブ）を `MenuFlyout` で出して移動する（現在通っている枝は太字、300 件まで）。長いパスは `BreadcrumbPanel.SizeChanged` で右端（現在地）へスクロールする。
 - 画面操作で確認したショートカット: Alt+↑（上へ）、F4・Ctrl+L・Alt+D（アドレス欄）、Ctrl+A、Ctrl+Shift+I（選択の切り替え）。
-- ホーム（履歴・お気に入り）: ツリーの上のほうに「ホーム」「履歴」「お気に入り」（見出し。常に出す。0 件のときは「ここへフォルダーをドラッグして登録」の案内）、お気に入りのフォルダーの順に並べる（`NavNodeKind.History` / `FavoriteHeader` / `FavoriteHint` / `Favorite`、`RebuildFavoriteNodes`）。見出し・案内は押しても移動せず（`IsFavoriteSection`）、フォルダーをドラッグして落とすと登録する（`TryFavoriteDragOverAsync` / `TryFavoriteDropAsync`。ドラッグ操作は自動操作で確かめられないため手で試すこと）。保存と共有は `Services\HomeService.cs` の `Favorites` / `FolderHistory`（static。`Changed` で全タブへ反映、設定は `AppSettings.Favorites` / `History`）。
+- お気に入り・履歴: ツリーの一番上に「お気に入り」（見出し。常に出す）とそのフォルダー、区切り線、「履歴」、デスクトップ以降の順に並べる。「ホーム」は出さない。見出しを押すと畳む・開く（`Favorites.Collapsed`、設定 `FavoritesCollapsed`、全タブ共通）。お気に入りの下にはツリーを作らず（矢印なし）、押して移動すると下のふつうのツリー（PC 以下）が現在地まで開く。ドライブ（F:\ など）も登録でき、一覧のドライブの行を見出しへドラッグする（ドライブだけのドラッグは Link 専用で、見出し以外では受けない。`_draggingDrives`）。名前は「ラベル (F:)」（`DriveDisplayName`）。型・種類は `NavNodeKind.History` / `FavoriteHeader` / `FavoriteHint` / `Favorite` / `FavoriteEnd`、`RebuildFavoriteNodes`（`NavNodeKind.History` / `FavoriteHeader` / `FavoriteHint` / `Favorite`、`RebuildFavoriteNodes`）。見出し・案内は押しても移動せず（`IsFavoriteSection`）、フォルダーをドラッグして落とすと登録する（`TryFavoriteDragOverAsync` / `TryFavoriteDropAsync`。ドラッグ操作は自動操作で確かめられないため手で試すこと）。保存と共有は `Services\HomeService.cs` の `Favorites` / `FolderHistory`（static。`Changed` で全タブへ反映、設定は `AppSettings.Favorites` / `History`）。
   - 履歴は仮の場所 `FolderView.HistoryPath`（`"seiton:history"`）。`IsVirtual` が PC と履歴を束ねる（新規作成・貼り付け・監視・検索・上へ・ドロップを無効にする判定）。`NormalizePath` は `Path.GetFullPath` が `:` で例外になるため履歴をそのまま通す。
   - 通常のフォルダーの読み込みに成功するたびに `FolderHistory.Record`（同じフォルダーは先頭へ、200 件まで）。一覧は `BuildHistoryItems`（今は無いフォルダーは出さない。記録は残す）。開いた日時は「更新日時」の列（見出しは「開いた日時」に差し替え）、親フォルダー名は `Location`。列見出しで並べ替えるまでは新しい順（`_historySorted`）。
   - お気に入りの見分け: お気に入りのフォルダーは 12px 字下げして右に小さな星（`NavNode.Indent` / `StarVisibility`）を付け、最後に区切り線の行（`NavNodeKind.FavoriteEnd`。押しても移動しない）を挟んで、ほかの場所と区別する。0 件の案内は「フォルダーをドラッグ / Ctrl+D で登録」。
@@ -114,6 +114,7 @@ dotnet build D:\tools\seiton\Seiton -nologo -v q
 - スマホ（ポータブル デバイス / Pixel 8）は、実機をつないでの確認がまだ。仕組みはごみ箱（シェルの名前空間）で検証済み。
 - ツリーへのドラッグ＆ドロップ、一覧内のフォルダーへのドラッグ、Seiton からエクスプローラーへのドラッグは未検証。エクスプローラーから Seiton へのドラッグ＆ドロップは確認済み。スクリプトの `mouse_event` によるドラッグでは Seiton 側でドラッグが始まらず（一覧内でも同じ）、自動操作では確かめられなかったため、手で試すこと。
 - Ctrl+X → フォルダーへ移動して貼り付け、Alt+Enter（プロパティ）、Shift+Delete（確認ダイアログのあと完全削除）は画面操作で確認済み。
+- 左ペイン（ツリー）の幅は右端のつまみ（`NavSplitter`、`ColumnGrip` を流用）で変えられ、`AppSettings.NavPaneWidth`（140〜600）に保存。ツリーの行はダブルクリックで開閉（`NavTree_DoubleTapped`）。未確認（画面で試していない）: ダブルクリックでの開閉、お気に入りの見出しの開閉、ペイン幅と列幅のドラッグ、ドライブのドラッグ登録。手で試すこと。
 - 「並べて表示」「コンテンツ」の表示形式、「新規作成」のショートカット等、ホーム（ピン留め・最近使った項目）、2 ペインは未対応。
 - シェルの場所のタブは、次回起動時に復元されない。
 - ごみ箱の中身は名前が元のフルパスで出る。

@@ -86,6 +86,9 @@ public sealed class NavNode : INotifyPropertyChanged
 
     public bool IsHidden { get; init; }
 
+    /// <summary>お気に入りの見出しだけ使う。畳んでいるか。</summary>
+    public bool Collapsed { get; init; }
+
     public double IconOpacity => IsHidden ? 0.5 : 1.0;
 
     /// <summary>お気に入りのフォルダーは少し字下げし、星の印を付けて、ほかの場所と区別する。</summary>
@@ -100,7 +103,7 @@ public sealed class NavNode : INotifyPropertyChanged
 
     public string Glyph => Kind switch
     {
-        NavNodeKind.FavoriteHeader => "", // 星
+        NavNodeKind.FavoriteHeader => Collapsed ? "\uE76C" : "\uE70D", // 右向き／下向きの山形（押すと畳む・開く）
         NavNodeKind.FavoriteHint => "",   // ＋
         NavNodeKind.History => "",
         NavNodeKind.Computer => "",

@@ -3,7 +3,8 @@
     x:Class="Seiton.Views.FolderView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:models="using:Seiton.Models">
+    xmlns:models="using:Seiton.Models"
+    xmlns:local="using:Seiton.Views">
 
     <UserControl.Resources>
       <ResourceDictionary>
@@ -369,7 +370,7 @@
         <!-- ナビゲーションペイン ＋ ファイル一覧 -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="250" />
+                <ColumnDefinition x:Name="NavColumn" Width="250" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition x:Name="PreviewColumn" Width="0" />
             </Grid.ColumnDefinitions>
@@ -383,6 +384,7 @@
                 CanReorderItems="False"
                 AllowDrop="True"
                 ItemInvoked="NavTree_ItemInvoked"
+                DoubleTapped="NavTree_DoubleTapped"
                 Expanding="NavTree_Expanding"
                 ContextRequested="NavTree_ContextRequested"
                 DragOver="FileList_DragOver"
@@ -414,6 +416,17 @@
                 </TreeView.ItemTemplate>
             </TreeView>
 
+            <!-- 左ペインの幅を変えるつまみ（ペインの右端） -->
+            <local:ColumnGrip
+                x:Name="NavSplitter"
+                Width="8"
+                HorizontalAlignment="Right"
+                Canvas.ZIndex="10"
+                PointerPressed="NavSplitter_PointerPressed"
+                PointerMoved="NavSplitter_PointerMoved"
+                PointerReleased="NavSplitter_PointerReleased"
+                PointerCaptureLost="NavSplitter_PointerCaptureLost" />
+
             <Grid
                 Grid.Column="1"
                 Background="{ThemeResource SeitonPaneBackground}"
@@ -428,7 +441,7 @@
                 <!-- 列見出し（項目テンプレートと同じ列幅）。クリックで並べ替え -->
                 <Grid x:Name="ColumnHeader" Padding="16,4,16,2">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" MinWidth="160" />
+                        <ColumnDefinition Width="320" />
                         <ColumnDefinition Width="0" />
                         <ColumnDefinition Width="152" />
                         <ColumnDefinition Width="0" />
@@ -436,6 +449,7 @@
                         <ColumnDefinition Width="122" />
                         <ColumnDefinition Width="0" />
                         <ColumnDefinition Width="0" />
+                        <ColumnDefinition Width="*" /> <!-- 右の空き（最後の列より右は空でよい） -->
                     </Grid.ColumnDefinitions>
                     <Grid>
                         <Button Tag="Name" Click="SortHeader_Click" Style="{StaticResource HeaderButtonStyle}" Margin="22,0,0,0">
@@ -521,7 +535,7 @@
                         <DataTemplate x:DataType="models:FileItem">
                             <Grid Loaded="ItemRow_Loaded">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" MinWidth="160" />
+                                    <ColumnDefinition Width="320" />
                                     <ColumnDefinition Width="0" />
                                     <ColumnDefinition Width="152" />
                                     <ColumnDefinition Width="0" />
@@ -529,6 +543,7 @@
                                     <ColumnDefinition Width="122" />
                                     <ColumnDefinition Width="0" />
                                     <ColumnDefinition Width="0" />
+                                    <ColumnDefinition Width="*" /> <!-- 右の空き（最後の列より右は空でよい） -->
                                 </Grid.ColumnDefinitions>
                                 <Grid ColumnSpacing="10">
                                     <Grid.ColumnDefinitions>

@@ -28,23 +28,53 @@ public sealed partial class FolderView
     private static bool SamePath(string a, string b) => string.Equals(
         Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b), StringComparison.OrdinalIgnoreCase);
 
+    // ---- 左ペインの幅の変更 ----
+
+    private const double NavMinWidth = 140, NavMaxWidth = 600;
+    private bool _navDragging;
+    private double _navStartX, _navStartWidth;
+
+    private void NavSplitter_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        NavSplitter.CapturePointer(e.Pointer);
+        _navDragging = true;
+        _navStartX = e.GetCurrentPoint((UIElement)NavSplitter.Parent).Position.X;
+        _navStartWidth = NavColumn.ActualWidth;
+        e.Handled = true;
+    }
+
+    private void NavSplitter_PointerMoved(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (!_navDragging) return;
+        var x = e.GetCurrentPoint((UIElement)NavSplitter.Parent).Position.X;
+        NavColumn.Width = new GridLength(Math.Clamp(_navStartWidth + x - _navStartX, NavMinWidth, NavMaxWidth));
+    }
+
+    private void NavSplitter_PointerReleased(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        NavSplitter.ReleasePointerCapture(e.Pointer);
+        if (!_navDragging) return;
+        _navDragging = false;
+        AppSettings.Current.NavPaneWidth = Math.Round(NavColumn.Width.Value);
+        AppSettings.Current.Save();
+    }
+
+    private void NavSplitter_PointerCaptureLost(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => _navDragging = false;
+
     private void FolderView_Loaded(object sender, RoutedEventArgs e)
     {
         // タブの切り替えでも Loaded が来るので 1 回だけ作る（アイコンの拡大率が分かってから）
         if (_navTreeBuilt) return;
         _navTreeBuilt = true;
+        NavColumn.Width = new GridLength(Math.Clamp(AppSettings.Current.NavPaneWidth, NavMinWidth, NavMaxWidth));
 
-        foreach (var (name, path) in FileSystemService.GetQuickAccessFolders())
+        // 履歴（最近開いたフォルダーの一覧）、デスクトップ以降の順。「ホーム」は出さない（お気に入りを一番上に置く）
+        _navRoots.Add(new NavNode { Name = "履歴", Path = HistoryPath, Kind = NavNodeKind.History, HasUnrealizedChildren = false });
+        foreach (var (name, path) in FileSystemService.GetQuickAccessFolders().Skip(1))
         {
             var node = new NavNode { Name = name, Path = path, Kind = NavNodeKind.QuickAccess };
             _navRoots.Add(node);
             _ = CheckHasChildrenAsync(node);
-
-            // 「ホーム」の次に履歴（最近開いたフォルダーの一覧）を置く
-            if (_navRoots.Count == 1)
-            {
-                _navRoots.Add(new NavNode { Name = "履歴", Path = HistoryPath, Kind = NavNodeKind.History, HasUnrealizedChildren = false });
-            }
         }
         _computerNode = new NavNode { Name = "PC", Path = ComputerPath, Kind = NavNodeKind.Computer };
         _navRoots.Add(_computerNode);
@@ -64,21 +94,26 @@ public sealed partial class FolderView
     /// <summary>お気に入りの見出し・案内の仮のパス（実在しない。移動やドロップの先にはしない）。</summary>
     private const string FavoritesHeaderPath = "seiton:favorites";
 
+    private static bool FavoritesCollapsed => Favorites.Collapsed;
+
     private static bool IsFavoriteSection(NavNode node) => node.Kind is NavNodeKind.FavoriteHeader or NavNodeKind.FavoriteHint or NavNodeKind.FavoriteEnd;
 
     /// <summary>
-    /// お気に入りを、ホーム・履歴の次（上のほう）にまとめて並べ直す。見出し「お気に入り」は常に出し、
+    /// お気に入りを、ツリーの一番上にまとめて並べ直す。見出し「お気に入り」は常に出し、
     /// 0 件のときは登録のしかたを案内する（フォルダーを見出しへドラッグ、星ボタン、Ctrl+D）。
     /// </summary>
     private void RebuildFavoriteNodes()
     {
         foreach (var old in _navRoots.Where(n => n.Kind == NavNodeKind.Favorite || IsFavoriteSection(n)).ToList()) _navRoots.Remove(old);
 
-        var history = _navRoots.FirstOrDefault(n => n.Kind == NavNodeKind.History);
-        var at = history is null ? (_computerNode is null ? _navRoots.Count : _navRoots.IndexOf(_computerNode)) : _navRoots.IndexOf(history) + 1;
+        var at = 0; // 一番上
 
-        _navRoots.Insert(at++, new NavNode { Name = "お気に入り", Path = FavoritesHeaderPath, Kind = NavNodeKind.FavoriteHeader, HasUnrealizedChildren = false });
-        if (Favorites.Paths.Count == 0)
+        _navRoots.Insert(at++, new NavNode { Name = "お気に入り", Path = FavoritesHeaderPath, Kind = NavNodeKind.FavoriteHeader, HasUnrealizedChildren = false, Collapsed = FavoritesCollapsed });
+        if (FavoritesCollapsed)
+        {
+            // 畳んでいる間は見出しだけ
+        }
+        else if (Favorites.Paths.Count == 0)
         {
             _navRoots.Insert(at++, new NavNode
             {
@@ -86,18 +121,33 @@ public sealed partial class FolderView
                 HasUnrealizedChildren = false, IsHidden = true,
             });
         }
-        foreach (var path in Favorites.Paths)
+        foreach (var path in FavoritesCollapsed ? Enumerable.Empty<string>() : Favorites.Paths)
         {
             var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
-            var node = new NavNode { Name = name.Length > 0 ? name : path, Path = path, Kind = NavNodeKind.Favorite };
+            if (name.Length == 0) name = DriveDisplayName(path); // ドライブ（F:\）は「DevDrive (F:)」の形で出す
+            var node = new NavNode { Name = name.Length > 0 ? name : path, Path = path, Kind = NavNodeKind.Favorite, HasUnrealizedChildren = false }; // お気に入りの下にはツリーを作らない（移動すると、下のふつうのツリーが該当箇所まで開く）
             _navRoots.Insert(at++, node);
-            _ = CheckHasChildrenAsync(node);
             LoadNodeIcon(node);
         }
         // お気に入りと、その下の通常の場所（デスクトップ以降）の区切り線
         _navRoots.Insert(at, new NavNode { Name = "", Path = FavoritesHeaderPath, Kind = NavNodeKind.FavoriteEnd, HasUnrealizedChildren = false });
         // 表示中のフォルダーがお気に入りなら、ツリーの選択をそちらへ寄せる
         _ = SyncTreeAsync(CurrentPath);
+    }
+
+    private static string DriveDisplayName(string path)
+    {
+        try
+        {
+            var letter = Path.GetPathRoot(path)?.TrimEnd('\\') ?? "";
+            if (letter.Length == 0) return "";
+            var label = new DriveInfo(letter).VolumeLabel; // ネットワーク ドライブでは遅いことがある
+            return label.Length > 0 ? $"{label} ({letter})" : letter;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            return "";
+        }
     }
 
     private async Task CheckHasChildrenAsync(NavNode node)
@@ -260,8 +310,25 @@ public sealed partial class FolderView
         _ = LoadChildrenAsync(node);
     }
 
+    /// <summary>フォルダーの行をダブルクリックすると、サブフォルダーを開閉する（▶ を押すのと同じ）。</summary>
+    private void NavTree_DoubleTapped(object sender, Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs e)
+    {
+        var element = e.OriginalSource as DependencyObject;
+        while (element is not null and not TreeViewItem) element = VisualTreeHelper.GetParent(element);
+        if (element is not TreeViewItem { DataContext: NavNode node } item || IsFavoriteSection(node)) return;
+        if (!item.HasUnrealizedChildren && item.IsExpanded == false && node.Children.Count == 0) return; // 子が無い
+        item.IsExpanded = !item.IsExpanded;
+        e.Handled = true;
+    }
+
     private void NavTree_ItemInvoked(TreeView sender, TreeViewItemInvokedEventArgs args)
     {
+        if (args.InvokedItem is NavNode { Kind: NavNodeKind.FavoriteHeader })
+        {
+            // 見出しを押すと、お気に入りを畳む・開く（全タブへ反映）
+            Favorites.Collapsed = !Favorites.Collapsed; // 保存して Changed で全タブのツリーを作り直す
+            return;
+        }
         if (args.InvokedItem is NavNode node && !IsFavoriteSection(node) && !SamePath(node.Path, CurrentPath)) Navigate(node.Path);
     }
 
@@ -273,7 +340,7 @@ public sealed partial class FolderView
         if (!_navTreeBuilt || _computerNode is null) return;
         var version = ++_treeSyncVersion;
 
-        NavNode? target = _navRoots.FirstOrDefault(n => n.Kind is NavNodeKind.QuickAccess or NavNodeKind.History or NavNodeKind.Favorite && SamePath(n.Path, path));
+        NavNode? target = _navRoots.FirstOrDefault(n => n.Kind is NavNodeKind.QuickAccess or NavNodeKind.History && SamePath(n.Path, path));
         if (target is null && path == ComputerPath) target = _computerNode;
 
         if (target is null)
