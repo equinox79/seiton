@@ -1,7 +1,8 @@
-﻿using Microsoft.UI.Windowing;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Seiton.Models;
 using Seiton.Services;
 using Seiton.Views;
 using Windows.Graphics;
@@ -13,6 +14,7 @@ public sealed partial class MainWindow : Window
     public MainWindow(IReadOnlyList<string> startPaths, int selectedIndex)
     {
         InitializeComponent();
+        if (AppSettings.Current.AiModel.Length > 0) OllamaClient.Model = AppSettings.Current.AiModel;
 
         var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Seiton.ico");
         if (File.Exists(iconPath)) AppWindow.SetIcon(iconPath);
@@ -36,7 +38,30 @@ public sealed partial class MainWindow : Window
 
         HookHelpKey();
         Closed += MainWindow_Closed;
+
+        // 閉じたときだけでなく、タブの増減・並べ替え・選択の変更のたびに覚える（強制終了しても残る）
+        _tabsReady = true;
+        Tabs.TabItemsChanged += (_, _) => SaveTabs();
+        Tabs.SelectionChanged += (_, _) => SaveTabs();
+        SaveTabs();
     }
+
+    private bool _tabsReady; // 起動時のタブを並べ終えるまでは保存しない（途中の状態で上書きしないため）
+
+    /// <summary>いまのタブ（場所と選択）を設定へ保存する。</summary>
+    private void SaveTabs()
+    {
+        if (!_tabsReady || _closing) return;
+        var settings = AppSettings.Current;
+        settings.Tabs = Tabs.TabItems.OfType<TabViewItem>()
+            .Select(t => (t.Content as FolderView)?.CurrentPath)
+            .OfType<string>()
+            .ToList();
+        settings.SelectedTab = Math.Max(0, Tabs.SelectedIndex);
+        settings.Save();
+    }
+
+    private bool _closing;
 
     // ---- ウィンドウ位置とタブの保存・復元 ----
 
@@ -74,11 +99,8 @@ public sealed partial class MainWindow : Window
             settings.WindowHeight = AppWindow.Size.Height;
         }
 
-        settings.Tabs = Tabs.TabItems.OfType<TabViewItem>()
-            .Select(t => (t.Content as FolderView)?.CurrentPath)
-            .OfType<string>()
-            .ToList();
-        settings.SelectedTab = Math.Max(0, Tabs.SelectedIndex);
+        SaveTabs(); // 閉じる最中は TabView が空になるので、先に保存してから止める
+        _closing = true;
         settings.Save();
 
         foreach (var tab in Tabs.TabItems.OfType<TabViewItem>())
@@ -92,16 +114,44 @@ public sealed partial class MainWindow : Window
     /// <summary>閉じたタブの場所（新しいものが先頭）。Ctrl+Shift+T で開き直す。</summary>
     private readonly Stack<string> _closedTabs = new();
 
+    /// <summary>タブの左のアイコンを、開いているフォルダーのアイコン（ピクチャなら ピクチャのアイコン）にする。取れない場所は既定のアイコン。</summary>
+    private async Task UpdateTabIconAsync(TabViewItem tab, FolderView view, IconSource defaultIcon)
+    {
+        var path = view.CurrentPath;
+        // 履歴・整頓の結果などの仮の場所（seiton:）とシェルの場所（::）は、固有のアイコンを持たない
+        var isReal = path.Length > 0 && !path.StartsWith("seiton:", StringComparison.Ordinal) && !path.StartsWith("::", StringComparison.Ordinal) && Directory.Exists(path);
+        var isComputer = path == FolderView.ComputerPath;
+        if (!isReal && !isComputer)
+        {
+            tab.IconSource = defaultIcon;
+            return;
+        }
+
+        var scale = Content.XamlRoot?.RasterizationScale ?? 1.0;
+        var pixelSize = (int)Math.Round(16 * scale);
+        var iconPath = isComputer ? ShellContextMenu.ComputerFolder : path;
+        var kind = isComputer || Path.GetPathRoot(path)?.TrimEnd('\\').Length == path.TrimEnd('\\').Length ? FileItemKind.Drive : FileItemKind.Folder;
+        var icon = await IconProvider.GetAsync(new FileItem { Name = view.CurrentPath, FullPath = iconPath, Kind = kind }, pixelSize);
+        if (view.CurrentPath != path) return; // 取得中に別の場所へ移った
+        tab.IconSource = icon is null ? defaultIcon : new ImageIconSource { ImageSource = icon };
+    }
+
     private void AddTab(string path, int index = -1)
     {
         var view = new FolderView();
+        var defaultIcon = new FontIconSource { Glyph = "" }; // フォルダー（場所のアイコンが取れるまで・取れない場所用）
         var tab = new TabViewItem
         {
             Header = "…",
-            IconSource = new FontIconSource { Glyph = "" },
+            IconSource = defaultIcon,
             Content = view,
         };
-        view.TitleChanged += (_, title) => tab.Header = title;
+        view.TitleChanged += (_, title) =>
+        {
+            tab.Header = title;
+            _ = UpdateTabIconAsync(tab, view, defaultIcon);
+            SaveTabs(); // フォルダーを移動したとき
+        };
         tab.ContextFlyout = BuildTabMenu(tab);
 
         if (index >= 0 && index <= Tabs.TabItems.Count)
@@ -201,8 +251,8 @@ public sealed partial class MainWindow : Window
             System.Diagnostics.Process.Start(info);
         };
 
-        var startup = new MenuFlyoutItem { Text = "起動時に開く場所…" };
-        startup.Click += async (_, _) => await ShowStartupSettingsAsync();
+        var startup = new MenuFlyoutItem { Text = "設定…", KeyboardAcceleratorTextOverride = "Ctrl+," };
+        startup.Click += async (_, _) => await ShowSettingsAsync();
 
         var shortcuts = new MenuFlyoutItem { Text = "ショートカット一覧", KeyboardAcceleratorTextOverride = "?" };
         shortcuts.Click += async (_, _) => await ShowShortcutsAsync();

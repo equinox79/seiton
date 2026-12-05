@@ -54,7 +54,7 @@ dotnet build D:\tools\seiton\Seiton -nologo -v q
 
 ## 実装上の注意点（ハマりどころ）
 
-- 起動時に開く場所（`AppSettings.StartupMode` = Last［前回の続き。既定］/ Default［ユーザー フォルダー］/ Custom［`StartupFolder`］）。決め方は `Services\StartupPlan.Resolve`（存在しない場所は外し、何も開けなければユーザー フォルダー。テストあり）。設定画面は左上のアイコンのメニュー「起動時に開く場所…」。引数でフォルダーを渡したときは設定より優先。
+- 起動時に開く場所（`AppSettings.StartupMode` = Last［前回の続き。既定］/ Default［ユーザー フォルダー］/ Custom［`StartupFolder`］）。決め方は `Services\StartupPlan.Resolve`（存在しない場所は外し、何も開けなければユーザー フォルダー。テストあり）。設定は「設定画面」（下記）の「起動時に開く場所」。引数でフォルダーを渡したときは設定より優先。
 - zip の中身（`Services\ArchiveLister`、`FolderView.FormatArchiveListing`）: .zip / .cbz を選ぶと、プレビュー ペインに「含まれるファイル N 個（展開後 X）」と中のパス・サイズを 300 項目まで出す（展開はしない）。名前の文字コードは zip で違うため、`Encoding.Latin1` で生のバイトを取り、UTF-8 として読めなければ Shift_JIS で読み直す（`DecodeName`。印なしの UTF-8［Mac・Linux 製］と Shift_JIS の両方をテスト）。壊れた・パスワード付きは「中身を読めません」。zip を一覧でフォルダーのように開く機能は未対応。
 - ショートカット一覧は「?」（Shift+/）または F1。`MainWindow.HookHelpKey` が TabView の KeyDown で受け、文字を入力する欄（TextBox・AutoSuggestBox など）にフォーカスがあるときは出さない。一覧の中身は `MainWindow.Shortcuts` に書いてあるので、ショートカットを足したら更新すること。
 - 配色: Mica の上に白い層が重なって境目が見えにくかったため、一覧とプレビューの背景は `SeitonPaneBackground`（ライト: 灰色 #F3F5F8）、選択行・ホバー行は `ListViewItemBackground*` を `FolderView.xaml` の `ThemeDictionaries` で濃い青灰色に上書き（暗すぎるとの声で、背景は一段薄くした）している。
@@ -114,6 +114,7 @@ dotnet build D:\tools\seiton\Seiton -nologo -v q
 - スマホ（ポータブル デバイス / Pixel 8）は、実機をつないでの確認がまだ。仕組みはごみ箱（シェルの名前空間）で検証済み。
 - ツリーへのドラッグ＆ドロップ、一覧内のフォルダーへのドラッグ、Seiton からエクスプローラーへのドラッグは未検証。エクスプローラーから Seiton へのドラッグ＆ドロップは確認済み。スクリプトの `mouse_event` によるドラッグでは Seiton 側でドラッグが始まらず（一覧内でも同じ）、自動操作では確かめられなかったため、手で試すこと。
 - Ctrl+X → フォルダーへ移動して貼り付け、Alt+Enter（プロパティ）、Shift+Delete（確認ダイアログのあと完全削除）は画面操作で確認済み。
+- 設定画面（`MainWindow.Dialogs.cs` の `ShowSettingsAsync`。左上のアイコンのメニュー「設定…」か Ctrl+,）: 設定項目はここに集める。今は 起動時に開く場所、表示（隠しファイル・拡張子・プレビュー）、AI のモデル（`AppSettings.AiModel` → `OllamaClient.Model`）、ショートカット一覧と設定フォルダーへのリンク。保存すると `FolderView.ApplySettingsToAllTabs` で開いているタブへ反映する。設定を足したら、ここに項目を足すこと（表示形式・並べ替え・列・タブなど、操作の途中で変わるものは従来どおり画面側で保存）。画面で確認済み（ダイアログの表示まで。保存して反映するところは未確認）。
 - 左ペイン（ツリー）の幅は右端のつまみ（`NavSplitter`、`ColumnGrip` を流用）で変えられ、`AppSettings.NavPaneWidth`（140〜600）に保存。ツリーの行はダブルクリックで開閉（`NavTree_DoubleTapped`）。未確認（画面で試していない）: ダブルクリックでの開閉、お気に入りの見出しの開閉、ペイン幅と列幅のドラッグ、ドライブのドラッグ登録。手で試すこと。
 - 「並べて表示」「コンテンツ」の表示形式、「新規作成」のショートカット等、ホーム（ピン留め・最近使った項目）、2 ペインは未対応。
 - シェルの場所のタブは、次回起動時に復元されない。

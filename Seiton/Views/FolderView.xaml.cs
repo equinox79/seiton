@@ -406,6 +406,37 @@ public sealed partial class FolderView : UserControl
         foreach (var item in _allItems.Concat(_items).Distinct()) item.NotifyDisplayNameChanged();
     }
 
+    // ---- 設定画面からの反映（全タブ） ----
+
+    private static event Action? SettingsApplied;
+
+    /// <summary>設定画面で保存した表示の設定（隠しファイル・拡張子・プレビュー）を、開いているすべてのタブへ反映する。</summary>
+    public static void ApplySettingsToAllTabs() => SettingsApplied?.Invoke();
+
+    private void OnSettingsApplied()
+    {
+        var settings = AppSettings.Current;
+        FileItem.HideExtensions = settings.HideExtensions;
+        ShowExtensionsItem.IsChecked = !settings.HideExtensions;
+        foreach (var item in _allItems.Concat(_items).Distinct()) item.NotifyDisplayNameChanged();
+
+        _showHidden = settings.ShowHidden;
+        ShowHiddenItem.IsChecked = _showHidden;
+        if (!_searchMode)
+        {
+            ApplyDiff(_items, Sort(Filter(_allItems)));
+            UpdateEmptyText();
+            UpdateStatus();
+        }
+
+        if (_previewVisible != settings.PreviewPane)
+        {
+            _previewVisible = settings.PreviewPane;
+            ApplyPreviewVisibility();
+            _ = UpdatePreviewAsync();
+        }
+    }
+
     // ---- 隠しファイルの表示 ----
 
     private bool _showHidden = true;
@@ -465,6 +496,7 @@ public sealed partial class FolderView : UserControl
         FileItem.HideExtensions = settings.HideExtensions;
         ShowExtensionsItem.IsChecked = !FileItem.HideExtensions;
         ExtensionsVisibilityChanged += OnExtensionsVisibilityChanged;
+        SettingsApplied += OnSettingsApplied;
         ApplyPreviewVisibility();
         ApplyViewMode();
         UpdateSortIcons();
@@ -495,6 +527,7 @@ public sealed partial class FolderView : UserControl
     public void Close()
     {
         ExtensionsVisibilityChanged -= OnExtensionsVisibilityChanged;
+        SettingsApplied -= OnSettingsApplied;
         ColumnLayout.Changed -= ApplyColumnLayout;
         Favorites.Changed -= OnFavoritesChanged;
         _loadCts?.Cancel();

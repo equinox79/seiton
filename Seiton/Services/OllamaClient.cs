@@ -10,7 +10,10 @@ namespace Seiton.Services;
 /// </summary>
 internal static class OllamaClient
 {
-    public const string Model = "qwen2.5:3b";
+    public const string DefaultModel = "qwen2.5:3b";
+
+    /// <summary>使うモデル。設定画面で変えられる（起動時に <c>AppSettings.AiModel</c> から入れる）。</summary>
+    public static string Model { get; set; } = DefaultModel;
 
     private static readonly Uri Endpoint = new("http://localhost:11434");
 

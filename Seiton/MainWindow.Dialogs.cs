@@ -35,6 +35,12 @@ public sealed partial class MainWindow
         // 一覧やボタンにフォーカスがあるときの「?」（Shift + /）と F1。文字を入力する欄では、そのまま入力させる
         Tabs.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, e) =>
         {
+            if (e.Key == (VirtualKey)188 && IsCtrlDown()) // Ctrl+,
+            {
+                e.Handled = true;
+                _ = ShowSettingsAsync();
+                return;
+            }
             var isQuestion = e.Key == (VirtualKey)191 && IsShiftDown();
             if (!isQuestion && e.Key != VirtualKey.F1) return;
             if (Content.XamlRoot is { } root && FocusManager.GetFocusedElement(root) is TextBox or AutoSuggestBox or RichEditBox or PasswordBox) return;
@@ -42,6 +48,9 @@ public sealed partial class MainWindow
             _ = ShowShortcutsAsync();
         }), handledEventsToo: false);
     }
+
+    private static bool IsCtrlDown() =>
+        (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
 
     private static bool IsShiftDown() =>
         (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
@@ -83,6 +92,7 @@ public sealed partial class MainWindow
             ("Alt+P", "プレビュー ウィンドウ"),
             ("Ctrl+D", "お気に入りに追加・解除"),
             ("? / F1", "このショートカット一覧"),
+            ("Ctrl+,", "設定"),
         ]),
     ];
 
@@ -118,16 +128,20 @@ public sealed partial class MainWindow
         });
     }
 
-    // ---- 起動時の設定 ----
+    // ---- 設定画面 ----
+    private static TextBlock SectionTitle(string text) =>
+        new() { Text = text, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 10, 0, 0) };
 
-    private async Task ShowStartupSettingsAsync()
+    /// <summary>設定画面。アプリの設定項目をここに集める（起動時の場所・表示・中身を読む AI・ショートカットと設定ファイル）。</summary>
+    private async Task ShowSettingsAsync()
     {
         var settings = AppSettings.Current;
         var mode = StartupPlan.Parse(settings.StartupMode);
 
-        var last = new RadioButton { Content = "前回の続き（前回開いていたタブを復元）", IsChecked = mode == StartupMode.Last };
-        var home = new RadioButton { Content = "初期値（ユーザー フォルダーを開く）", IsChecked = mode == StartupMode.Default };
-        var custom = new RadioButton { Content = "その他（指定したフォルダーを開く）", IsChecked = mode == StartupMode.Custom };
+        // 起動時に開く場所
+        var last = new RadioButton { Content = "前回の続き（前回開いていたタブを復元）", IsChecked = mode == StartupMode.Last, GroupName = "startup" };
+        var home = new RadioButton { Content = "初期値（ユーザー フォルダーを開く）", IsChecked = mode == StartupMode.Default, GroupName = "startup" };
+        var custom = new RadioButton { Content = "その他（指定したフォルダーを開く）", IsChecked = mode == StartupMode.Custom, GroupName = "startup" };
         var folder = new TextBox { Text = settings.StartupFolder, PlaceholderText = "フォルダーのパス", IsEnabled = mode == StartupMode.Custom, MinWidth = 340 };
         var browse = new Button { Content = "参照…", IsEnabled = mode == StartupMode.Custom };
         custom.Checked += (_, _) => { folder.IsEnabled = true; browse.IsEnabled = true; };
@@ -144,21 +158,55 @@ public sealed partial class MainWindow
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(28, 0, 0, 0) };
         row.Children.Add(folder);
         row.Children.Add(browse);
+
+        // 表示
+        var showHidden = new CheckBox { Content = "隠しファイル・フォルダーを表示する", IsChecked = settings.ShowHidden };
+        var showExtensions = new CheckBox { Content = "ファイル名の拡張子を表示する", IsChecked = !settings.HideExtensions };
+        var preview = new CheckBox { Content = "プレビュー ペインを表示する", IsChecked = settings.PreviewPane };
+
+        // 中身を読んで名前を付ける（AI）
+        var model = new TextBox { Text = OllamaClient.Model, MinWidth = 220, Header = "Ollama のモデル（この PC の Ollama だけを使い、中身は外へ送りません）" };
+
+        // ショートカットと設定ファイル
+        var shortcuts = new HyperlinkButton { Content = "ショートカット一覧を開く（? または F1）", Padding = new Thickness(0) };
+        var file = new HyperlinkButton { Content = "設定ファイルのあるフォルダーを開く", Padding = new Thickness(0) };
+
         var message = new TextBlock { Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCriticalBrush"], Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap };
+
         var panel = new StackPanel { Spacing = 6 };
+        panel.Children.Add(new TextBlock { Text = "起動時に開く場所", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         panel.Children.Add(last);
         panel.Children.Add(home);
         panel.Children.Add(custom);
         panel.Children.Add(row);
+        panel.Children.Add(SectionTitle("表示"));
+        panel.Children.Add(showHidden);
+        panel.Children.Add(showExtensions);
+        panel.Children.Add(preview);
+        panel.Children.Add(SectionTitle("中身を読んで名前を付ける（AI）"));
+        panel.Children.Add(model);
+        panel.Children.Add(SectionTitle("その他"));
+        panel.Children.Add(shortcuts);
+        panel.Children.Add(file);
         panel.Children.Add(message);
 
         var dialog = new ContentDialog
         {
-            Title = "起動時に開く場所",
-            Content = panel,
+            Title = "設定",
+            Content = new ScrollViewer { Content = panel, MaxHeight = 520, Padding = new Thickness(0, 0, 16, 0) },
             PrimaryButtonText = "保存",
             CloseButtonText = "キャンセル",
             DefaultButton = ContentDialogButton.Primary,
+        };
+        shortcuts.Click += (_, _) =>
+        {
+            dialog.Hide();
+            _ = ShowShortcutsAsync();
+        };
+        file.Click += (_, _) =>
+        {
+            var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Seiton");
+            if (Directory.Exists(directory)) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(directory) { UseShellExecute = true });
         };
         dialog.PrimaryButtonClick += (_, e) =>
         {
@@ -174,7 +222,13 @@ public sealed partial class MainWindow
 
         settings.StartupMode = (custom.IsChecked == true ? StartupMode.Custom : home.IsChecked == true ? StartupMode.Default : StartupMode.Last).ToString();
         if (custom.IsChecked == true) settings.StartupFolder = folder.Text.Trim();
+        settings.ShowHidden = showHidden.IsChecked == true;
+        settings.HideExtensions = showExtensions.IsChecked != true;
+        settings.PreviewPane = preview.IsChecked == true;
+        var modelName = model.Text.Trim();
+        settings.AiModel = modelName.Length > 0 ? modelName : OllamaClient.DefaultModel;
+        OllamaClient.Model = settings.AiModel;
         settings.Save();
+        Views.FolderView.ApplySettingsToAllTabs(); // 開いているタブへ反映する
     }
 }
-

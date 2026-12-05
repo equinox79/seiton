@@ -24,6 +24,9 @@ internal sealed class AppSettings
     /// <summary>お気に入りのフォルダー（並び順どおり）。</summary>
     public List<string> Favorites { get; set; } = new();
 
+    /// <summary>中身を読んで名前を付けるときに使う Ollama のモデル。</summary>
+    public string AiModel { get; set; } = "qwen2.5:3b";
+
     /// <summary>左ペイン（フォルダー ツリー）の幅。</summary>
     public double NavPaneWidth { get; set; } = 250;
 
