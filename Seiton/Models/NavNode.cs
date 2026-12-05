@@ -13,6 +13,8 @@ public enum NavNodeKind
     Folder,
     Favorite,    // お気に入り（ルートに並べる）
     History,     // 履歴（最近開いたフォルダーの一覧。FolderView.HistoryPath）
+    FavoriteHeader, // 「お気に入り」の見出し（押しても移動しない。ここへフォルダーをドロップして登録できる）
+    FavoriteHint,   // お気に入りが 0 件のときの案内（同上）
 }
 
 /// <summary>ナビゲーションペインのツリーの 1 ノード。子は展開したときに初めて読み込む。</summary>
@@ -87,6 +89,8 @@ public sealed class NavNode : INotifyPropertyChanged
 
     public string Glyph => Kind switch
     {
+        NavNodeKind.FavoriteHeader => "", // 星
+        NavNodeKind.FavoriteHint => "",   // ＋
         NavNodeKind.History => "",
         NavNodeKind.Computer => "",
         NavNodeKind.Drive => "",

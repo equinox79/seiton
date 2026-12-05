@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
 using Microsoft.UI;
 using Microsoft.UI.Input;
@@ -62,12 +62,31 @@ public sealed partial class FolderView
         UpdateFavoriteButton();
     }
 
-    /// <summary>お気に入りのノードを、設定の並びどおりに PC の手前へ並べ直す。</summary>
+    /// <summary>お気に入りの見出し・案内の仮のパス（実在しない。移動やドロップの先にはしない）。</summary>
+    private const string FavoritesHeaderPath = "seiton:favorites";
+
+    private static bool IsFavoriteSection(NavNode node) => node.Kind is NavNodeKind.FavoriteHeader or NavNodeKind.FavoriteHint;
+
+    /// <summary>
+    /// お気に入りを、ホーム・履歴の次（上のほう）にまとめて並べ直す。見出し「お気に入り」は常に出し、
+    /// 0 件のときは登録のしかたを案内する（フォルダーを見出しへドラッグ、星ボタン、Ctrl+D）。
+    /// </summary>
     private void RebuildFavoriteNodes()
     {
-        foreach (var old in _navRoots.Where(n => n.Kind == NavNodeKind.Favorite).ToList()) _navRoots.Remove(old);
+        foreach (var old in _navRoots.Where(n => n.Kind == NavNodeKind.Favorite || IsFavoriteSection(n)).ToList()) _navRoots.Remove(old);
 
-        var at = _computerNode is null ? _navRoots.Count : _navRoots.IndexOf(_computerNode);
+        var history = _navRoots.FirstOrDefault(n => n.Kind == NavNodeKind.History);
+        var at = history is null ? (_computerNode is null ? _navRoots.Count : _navRoots.IndexOf(_computerNode)) : _navRoots.IndexOf(history) + 1;
+
+        _navRoots.Insert(at++, new NavNode { Name = "お気に入り", Path = FavoritesHeaderPath, Kind = NavNodeKind.FavoriteHeader, HasUnrealizedChildren = false });
+        if (Favorites.Paths.Count == 0)
+        {
+            _navRoots.Insert(at++, new NavNode
+            {
+                Name = "ここへフォルダーをドラッグして登録", Path = FavoritesHeaderPath, Kind = NavNodeKind.FavoriteHint,
+                HasUnrealizedChildren = false, IsHidden = true,
+            });
+        }
         foreach (var path in Favorites.Paths)
         {
             var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
@@ -222,7 +241,7 @@ public sealed partial class FolderView
 
     private async void LoadNodeIcon(NavNode node)
     {
-        if (node.IconRequested || node.Kind == NavNodeKind.History) return; // 履歴は専用のフォントアイコン
+        if (node.IconRequested || node.Kind == NavNodeKind.History || IsFavoriteSection(node)) return; // 履歴は専用のフォントアイコン
         node.IconRequested = true;
 
         var scale = XamlRoot?.RasterizationScale ?? 1.0;
@@ -242,7 +261,7 @@ public sealed partial class FolderView
 
     private void NavTree_ItemInvoked(TreeView sender, TreeViewItemInvokedEventArgs args)
     {
-        if (args.InvokedItem is NavNode node && !SamePath(node.Path, CurrentPath)) Navigate(node.Path);
+        if (args.InvokedItem is NavNode node && !IsFavoriteSection(node) && !SamePath(node.Path, CurrentPath)) Navigate(node.Path);
     }
 
     // ---- 表示中のフォルダーとの同期 ----
@@ -385,7 +404,7 @@ public sealed partial class FolderView
             if (container is null) return;
             position = container.TransformToVisual(root).TransformPoint(new Point(32, container.ActualSize.Y));
         }
-        if (container?.DataContext is not NavNode node) return;
+        if (container?.DataContext is not NavNode node || IsFavoriteSection(node)) return;
 
         // 履歴とお気に入りはアプリ自前のメニュー（シェルのメニューにはお気に入りの項目が無いため）
         if (node.Kind is NavNodeKind.History or NavNodeKind.Favorite)
@@ -488,13 +507,65 @@ public sealed partial class FolderView
     /// <summary>ツリー上のドロップ先（ポインター位置の行）。</summary>
     private (string Path, string Name)? GetTreeDropTarget(DragEventArgs e)
     {
+        var node = GetTreeNodeAt(e);
+        if (node is null || node.Kind is NavNodeKind.Computer or NavNodeKind.History || IsFavoriteSection(node)) return null;
+        return (node.Path, node.Name);
+    }
+
+    /// <summary>ポインター位置のツリーの行。</summary>
+    private NavNode? GetTreeNodeAt(DragEventArgs e)
+    {
         if (XamlRoot?.Content is not UIElement root) return null;
-        var point = e.GetPosition(root);
-        var node = VisualTreeHelper.FindElementsInHostCoordinates(point, NavTree)
+        return VisualTreeHelper.FindElementsInHostCoordinates(e.GetPosition(root), NavTree)
             .OfType<TreeViewItem>()
             .Select(c => c.DataContext as NavNode)
             .FirstOrDefault(n => n is not null);
-        if (node is null || node.Kind is NavNodeKind.Computer or NavNodeKind.History) return null;
-        return (node.Path, node.Name);
+    }
+
+    /// <summary>ドラッグ中の項目から、お気に入りに登録できるフォルダー（実在し、まだ登録していないもの）。</summary>
+    private static List<string> FavoriteCandidates(IEnumerable<string> sources) =>
+        sources.Where(p => Directory.Exists(p) && !Favorites.Contains(p)).ToList();
+
+    /// <summary>お気に入りの見出し・案内の上のドラッグ。フォルダーなら「お気に入りに追加」として受ける。処理したら true。</summary>
+    private async Task<bool> TryFavoriteDragOverAsync(DragEventArgs e)
+    {
+        if (GetTreeNodeAt(e) is not { } node || !IsFavoriteSection(node)) return false;
+
+        var deferral = e.GetDeferral();
+        try
+        {
+            var candidates = FavoriteCandidates(await GetDragSourcesAsync(e.DataView));
+            if (candidates.Count > 0)
+            {
+                e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Link;
+                e.DragUIOverride.Caption = "お気に入りに追加";
+                e.DragUIOverride.IsCaptionVisible = true;
+            }
+        }
+        finally
+        {
+            deferral.Complete();
+        }
+        return true;
+    }
+
+    private async Task<bool> TryFavoriteDropAsync(DragEventArgs e)
+    {
+        if (GetTreeNodeAt(e) is not { } node || !IsFavoriteSection(node)) return false;
+
+        List<string> candidates;
+        var deferral = e.GetDeferral();
+        try
+        {
+            candidates = FavoriteCandidates(await GetDragSourcesAsync(e.DataView));
+            e.AcceptedOperation = candidates.Count > 0 ? Windows.ApplicationModel.DataTransfer.DataPackageOperation.Link : Windows.ApplicationModel.DataTransfer.DataPackageOperation.None;
+        }
+        finally
+        {
+            deferral.Complete();
+            _externalDragPaths = null;
+        }
+        foreach (var path in candidates) Favorites.Add(path);
+        return true;
     }
 }

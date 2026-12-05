@@ -1871,6 +1871,7 @@ public sealed partial class FolderView : UserControl
     {
         e.AcceptedOperation = DataPackageOperation.None;
         if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        if (ReferenceEquals(sender, NavTree) && await TryFavoriteDragOverAsync(e)) return; // お気に入りの見出しへ
         if (GetDropTarget(sender, e) is not (string targetPath, string targetName)) return;
 
         var deferral = e.GetDeferral();
@@ -1893,6 +1894,7 @@ public sealed partial class FolderView : UserControl
 
     private async void FileList_Drop(object sender, DragEventArgs e)
     {
+        if (ReferenceEquals(sender, NavTree) && await TryFavoriteDropAsync(e)) return; // お気に入りの見出しへ
         if (GetDropTarget(sender, e) is not (string targetPath, _)) return;
 
         List<string> sources;
