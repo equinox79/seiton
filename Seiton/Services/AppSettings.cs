@@ -33,6 +33,12 @@ internal sealed class AppSettings
     public int? WindowHeight { get; set; }
     public bool Maximized { get; set; }
 
+    /// <summary>起動時に開く場所: Last（前回の続き）・Default（初期値＝ユーザー フォルダー）・Custom（<see cref="StartupFolder"/>）。</summary>
+    public string StartupMode { get; set; } = "Last";
+
+    /// <summary>起動時に開くフォルダー（<see cref="StartupMode"/> が Custom のとき）。</summary>
+    public string StartupFolder { get; set; } = "";
+
     public List<string> Tabs { get; set; } = new();
     public int SelectedTab { get; set; }
 

@@ -6,6 +6,24 @@
     xmlns:models="using:Seiton.Models">
 
     <UserControl.Resources>
+      <ResourceDictionary>
+        <!-- 全体が白っぽくて境目が見えにくいため、一覧・プレビューの背景を少し灰色にし、選択・ホバーの行を濃くする -->
+        <ResourceDictionary.ThemeDictionaries>
+            <ResourceDictionary x:Key="Light">
+                <SolidColorBrush x:Key="SeitonPaneBackground" Color="#E9ECF0" />
+                <SolidColorBrush x:Key="SeitonPaneBorder" Color="#C9CED6" />
+                <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="#DCE2EA" />
+                <SolidColorBrush x:Key="ListViewItemBackgroundPressed" Color="#D2DAE5" />
+                <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#C4D9F2" />
+                <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#B7D0EE" />
+                <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="#AAC6E8" />
+            </ResourceDictionary>
+            <ResourceDictionary x:Key="Dark">
+                <SolidColorBrush x:Key="SeitonPaneBackground" Color="#1E1F22" />
+                <SolidColorBrush x:Key="SeitonPaneBorder" Color="#3A3C41" />
+            </ResourceDictionary>
+        </ResourceDictionary.ThemeDictionaries>
+
         <DataTemplate x:Key="LargeItemTemplate" x:DataType="models:FileItem">
                             <StackPanel Width="120" Padding="4,8,4,6" Spacing="6">
                                 <Grid Width="96" Height="96" Opacity="{x:Bind IconOpacity}">
@@ -111,6 +129,7 @@
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
         </Style>
+      </ResourceDictionary>
     </UserControl.Resources>
 
     <UserControl.KeyboardAccelerators>
@@ -395,8 +414,8 @@
 
             <Grid
                 Grid.Column="1"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                Background="{ThemeResource SeitonPaneBackground}"
+                BorderBrush="{ThemeResource SeitonPaneBorder}"
                 BorderThickness="1,1,0,0"
                 CornerRadius="8,0,0,0">
                 <Grid.RowDefinitions>
@@ -583,8 +602,8 @@
                 x:Name="PreviewPane"
                 Grid.Column="2"
                 Visibility="Collapsed"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                Background="{ThemeResource SeitonPaneBackground}"
+                BorderBrush="{ThemeResource SeitonPaneBorder}"
                 BorderThickness="1,1,0,0">
                 <ScrollViewer Padding="16" HorizontalScrollMode="Disabled">
                     <StackPanel Spacing="12">

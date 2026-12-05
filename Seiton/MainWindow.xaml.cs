@@ -34,6 +34,7 @@ public sealed partial class MainWindow : Window
             Tabs.SelectedIndex = selectedIndex;
         }
 
+        HookHelpKey();
         Closed += MainWindow_Closed;
     }
 
@@ -200,6 +201,12 @@ public sealed partial class MainWindow : Window
             System.Diagnostics.Process.Start(info);
         };
 
+        var startup = new MenuFlyoutItem { Text = "起動時に開く場所…" };
+        startup.Click += async (_, _) => await ShowStartupSettingsAsync();
+
+        var shortcuts = new MenuFlyoutItem { Text = "ショートカット一覧", KeyboardAcceleratorTextOverride = "?" };
+        shortcuts.Click += async (_, _) => await ShowShortcutsAsync();
+
         var about = new MenuFlyoutItem { Text = "Seiton について" };
         about.Click += async (_, _) =>
         {
@@ -222,6 +229,8 @@ public sealed partial class MainWindow : Window
         menu.Items.Add(reopen);
         menu.Items.Add(newWindow);
         menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(startup);
+        menu.Items.Add(shortcuts);
         menu.Items.Add(about);
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(exit);

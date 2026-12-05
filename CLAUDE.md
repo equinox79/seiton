@@ -35,7 +35,7 @@ dotnet build D:\tools\seiton\Seiton -nologo -v q
 ## 構成（`Seiton\` 配下）
 
 - `App.xaml.cs` — 起動。引数のフォルダー、無ければ前回のタブを復元（存在するフォルダーだけ）。`CodePagesEncodingProvider` を登録（Shift_JIS のプレビュー用）。
-- `MainWindow` — TabView、Mica、タイトルバーまで拡張。Ctrl+T / Ctrl+W / Ctrl+Shift+T（閉じたタブを開き直す）、タブの右クリック（複製・ほかを閉じる・右側を閉じる）。Ctrl+Tab・Ctrl+1〜9・ドラッグでの並べ替えは TabView 標準。ウィンドウ位置の保存・復元、アイコン（`AppWindow.SetIcon`）。タブの左のアイコン（`TabStripHeader` のボタン）を押すとアプリのメニュー（`BuildAppMenu`: 新しいタブ・閉じたタブを開く・新しいウィンドウ［別プロセス］・Seiton について・終了）。ボタンの絵は `BitmapImage` が `.ico` を読めないため、`Assets\Seiton-256.png`（`.ico` の 256px のフレームを取り出したもの）を使う。
+- `MainWindow`（`MainWindow.Dialogs.cs` に起動時の設定とショートカット一覧のダイアログ）— TabView、Mica、タイトルバーまで拡張。Ctrl+T / Ctrl+W / Ctrl+Shift+T（閉じたタブを開き直す）、タブの右クリック（複製・ほかを閉じる・右側を閉じる）。Ctrl+Tab・Ctrl+1〜9・ドラッグでの並べ替えは TabView 標準。ウィンドウ位置の保存・復元、アイコン（`AppWindow.SetIcon`）。タブの左のアイコン（`TabStripHeader` のボタン）を押すとアプリのメニュー（`BuildAppMenu`: 新しいタブ・閉じたタブを開く・新しいウィンドウ［別プロセス］・起動時に開く場所…・ショートカット一覧・Seiton について・終了）。ボタンの絵は `BitmapImage` が `.ico` を読めないため、`Assets\Seiton-256.png`（`.ico` の 256px のフレームを取り出したもの）を使う。
 - `Views\FolderView` — 1 タブ分。ツールバーは 2 段（1 段目: 戻る/進む/上へ/更新・パンくず/アドレス欄・検索、2 段目: 新規作成の分割ボタン、切り取り/コピー/貼り付け/名前変更/削除、並べ替えメニュー、表示メニュー［詳細・大アイコン、ファイル名拡張子、隠しファイル］、プレビュー）、列見出し（クリックで並べ替え）、詳細(ListView)、大・中・小アイコンと一覧(GridView。項目テンプレートと並べ方を `ApplyViewMode` で差し替える)、プレビュー ペイン。
   - `FolderView.xaml.cs` — 移動・履歴、読み込み、`ApplyDiff` による差分更新、検索、F2/コピー/切り取り/貼り付け/削除、ドラッグ＆ドロップ、右クリック、プレビュー。
   - `FolderView.NavTree.cs` — 左ペインのフォルダー ツリー（遅延読み込み、現在のフォルダーとの同期、右クリック、ドロップ先）。
@@ -53,6 +53,10 @@ dotnet build D:\tools\seiton\Seiton -nologo -v q
 - `Assets\` — `Seiton.ico`（exe とウィンドウのアイコン。`csproj` の `ApplicationIcon` と出力へのコピー）、`icon-source.webp`（元画像。作り直し用）。
 
 ## 実装上の注意点（ハマりどころ）
+
+- 起動時に開く場所（`AppSettings.StartupMode` = Last［前回の続き。既定］/ Default［ユーザー フォルダー］/ Custom［`StartupFolder`］）。決め方は `Services\StartupPlan.Resolve`（存在しない場所は外し、何も開けなければユーザー フォルダー。テストあり）。設定画面は左上のアイコンのメニュー「起動時に開く場所…」。引数でフォルダーを渡したときは設定より優先。
+- ショートカット一覧は「?」（Shift+/）または F1。`MainWindow.HookHelpKey` が TabView の KeyDown で受け、文字を入力する欄（TextBox・AutoSuggestBox など）にフォーカスがあるときは出さない。一覧の中身は `MainWindow.Shortcuts` に書いてあるので、ショートカットを足したら更新すること。
+- 配色: Mica の上に白い層が重なって境目が見えにくかったため、一覧とプレビューの背景は `SeitonPaneBackground`（ライト: 灰色 #E9ECF0）、選択行・ホバー行は `ListViewItemBackground*` を `FolderView.xaml` の `ThemeDictionaries` で濃い青灰色に上書きしている。
 
 - 元に戻す（Ctrl+Z）はシェルの取り消し記録を呼べない（「元に戻す」はエクスプローラーの表示部分が出す項目で、フォルダー背景メニューには undo が無い）ため、IFileOperationProgressSink で実際にできたパスを記録する自前のスタックで実装している。対象はコピー・移動・名前変更・新規フォルダー・ごみ箱への削除（ごみ箱の中のパスから元へ移動して戻す）。Shift+Delete とシェルの場所の削除は対象外。
 - ListView は F2 / Enter / 文字キーを自分で処理してしまうので、一覧のキーは `PreviewKeyDown` で受ける。Ctrl+V は UserControl のアクセラレーター（空のフォルダーでも効かせるため）。

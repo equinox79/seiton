@@ -15,7 +15,7 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        // Seiton.exe "C:\path" ならそのフォルダーだけを開く。指定が無ければ前回のタブを復元する
+        // Seiton.exe "C:\path" ならそのフォルダーだけを開く。指定が無ければ起動時の設定に従う
         var cmdArgs = Environment.GetCommandLineArgs();
         List<string> paths;
         var selected = 0;
@@ -25,13 +25,11 @@ public partial class App : Application
         }
         else
         {
+            // 起動時の設定（前回の続き・初期値・指定したフォルダー）に従う
             var settings = Services.AppSettings.Current;
-            paths = settings.Tabs.Where(p => p == Views.FolderView.ComputerPath || Directory.Exists(p)).ToList();
-            selected = settings.SelectedTab;
-            if (paths.Count == 0)
-            {
-                paths = [Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)];
-            }
+            (paths, selected) = Services.StartupPlan.Resolve(
+                Services.StartupPlan.Parse(settings.StartupMode), settings.StartupFolder, settings.Tabs, settings.SelectedTab,
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Views.FolderView.ComputerPath, Directory.Exists);
         }
 
         _window = new MainWindow(paths, selected);
