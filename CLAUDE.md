@@ -18,6 +18,20 @@ dotnet build D:\tools\seiton\Seiton -nologo -v q
 - 起動中は exe がロックされ再ビルドできない。先に `CloseMainWindow()` で閉じる（設定が保存される）。
 - 設定は `%LOCALAPPDATA%\Seiton\settings.json`（表示形式・並べ替え・プレビュー・ウィンドウ位置・タブ）。
 
+## テスト（まとめて確認する）
+
+```powershell
+.\test.ps1          # 全部: 自動テスト → アプリのビルド → 起動の確認
+.\test.ps1 -Fast    # Ollama を実際に呼ぶ遅いテスト（約 30 秒）を省く
+.\test.ps1 -NoApp   # 自動テストだけ
+```
+
+- `Seiton.Tests`（xUnit、`net8.0-windows`）。WinUI に依存しない `Seiton\Services` のソースを `csproj` でリンクして、そのままテストする（internal も見える）。新しい Service を足したら、`Seiton.Tests.csproj` の `Compile Include` に足す。UI（`FolderView`）はテストの対象外で、画面操作で確認する。
+- 中身: `BatchRenamerTests`（改名の案・衝突）、`FolderToolsTests`（日付振り分け・空フォルダー・重複）、`AiTests`（中身の取り出し・AI の答えの整形と日付の裏取り。`Category=Ollama` の 1 件は実際に Ollama を呼び、動いていなければ何もせず通る）、`FileOperationsTests`（実際のシェルで、移動・一括改名・ごみ箱への削除と、Ctrl+Z の記録で戻せること）。
+- テスト用のファイルは必ず `%TEMP%\seiton-tests\<guid>` に作る（`TempDir`）。プロジェクト内には作らない。ファイル操作のテストは、元に戻す履歴（static）を共有するので `[Collection("FileOperations")]` で 1 つずつ走らせる。
+- `test.ps1` は日本語を含むので **UTF-8 の BOM つき**で保存すること（Windows PowerShell 5.1 は BOM が無いと文字化けして構文エラーになる）。
+- 過去の不具合を再現するテストを入れてある（UTF-8 の判定で末尾を落として文字化け／拡張子だけの名前 `.txt` を空と判定できなかった）。不具合を直したら、再現するテストを足すこと。
+
 ## 構成（`Seiton\` 配下）
 
 - `App.xaml.cs` — 起動。引数のフォルダー、無ければ前回のタブを復元（存在するフォルダーだけ）。`CodePagesEncodingProvider` を登録（Shift_JIS のプレビュー用）。

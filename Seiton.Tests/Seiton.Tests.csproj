@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>Seiton.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <!-- WinUI に依存しない Seiton の Services を、ソースのまま取り込んでテストする（internal もそのまま見える） -->
+  <ItemGroup>
+    <Compile Include="..\Seiton\Services\NativeMethods.cs" Link="Seiton\NativeMethods.cs" />
+    <Compile Include="..\Seiton\Services\BatchRenamer.cs" Link="Seiton\BatchRenamer.cs" />
+    <Compile Include="..\Seiton\Services\DateSorter.cs" Link="Seiton\DateSorter.cs" />
+    <Compile Include="..\Seiton\Services\DuplicateFinder.cs" Link="Seiton\DuplicateFinder.cs" />
+    <Compile Include="..\Seiton\Services\EmptyFolderFinder.cs" Link="Seiton\EmptyFolderFinder.cs" />
+    <Compile Include="..\Seiton\Services\ContentReader.cs" Link="Seiton\ContentReader.cs" />
+    <Compile Include="..\Seiton\Services\AiNamer.cs" Link="Seiton\AiNamer.cs" />
+    <Compile Include="..\Seiton\Services\OllamaClient.cs" Link="Seiton\OllamaClient.cs" />
+    <Compile Include="..\Seiton\Services\FileOperations.cs" Link="Seiton\FileOperations.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+</Project>

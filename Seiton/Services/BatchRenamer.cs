@@ -42,7 +42,7 @@ internal static class BatchRenamer
     public static List<RenameProposal> Plan(IReadOnlyList<RenameTarget> targets, RenameOptions options)
     {
         var digits = Math.Max(2, targets.Count.ToString().Length);
-        var proposals = new List<(RenameTarget Target, string NewName)>();
+        var proposals = new List<(RenameTarget Target, string NewName, bool StemEmpty)>();
         for (var i = 0; i < targets.Count; i++)
         {
             var t = targets[i];
@@ -57,7 +57,7 @@ internal static class BatchRenamer
                 RenameMode.Ai => options.AiNames is not null && options.AiNames.TryGetValue(t.Path, out var ai) && ai is not null ? ai : stem,
                 _ => stem,
             };
-            proposals.Add((t, newStem + ext));
+            proposals.Add((t, newStem + ext, newStem.Trim().Length == 0));
         }
 
         // 同じ名前が複数の案に出ていないか、フォルダーにすでに無いかを調べる
@@ -67,13 +67,13 @@ internal static class BatchRenamer
             new DirNameComparer()).ToDictionary(g => g.Key, g => g.Count(), new DirNameComparer());
         var existing = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var (target, newName) in proposals)
+        foreach (var (target, newName, stemEmpty) in proposals)
         {
             var dir = Path.GetDirectoryName(target.Path) ?? "";
             string? problem = null;
             if (options.Mode == RenameMode.Ai && options.AiNames is not null && options.AiNames.TryGetValue(target.Path, out var aiName) && aiName is null) problem = "中身を読めません";
             else if (string.Equals(newName, target.Name, StringComparison.Ordinal)) problem = null; // 変わらない
-            else if (newName.Length == 0 || newName.All(c => c == '.' || char.IsWhiteSpace(c))) problem = "名前が空になります";
+            else if (stemEmpty || newName.All(c => c == '.' || char.IsWhiteSpace(c))) problem = "名前が空になります"; // 拡張子だけ（.txt）も空とみなす
             else if (newName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) problem = "使えない文字が含まれます";
             else if (newNames[(dir, newName)] > 1) problem = "ほかの案と同じ名前になります";
             else
