@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Text;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -1226,7 +1226,6 @@ public sealed partial class FolderView : UserControl
         UpButton.IsEnabled = !IsVirtual(CurrentPath) || IsTidyResult(CurrentPath);
         NewFolderButton.IsEnabled = !IsVirtual(CurrentPath);
         TidyButton.IsEnabled = CurrentPath is not (ComputerPath or HistoryPath) && !ShellNamespace.IsShellPath(CurrentPath);
-        UpdateFavoriteButton();
         ModifiedHeaderText.Text = CurrentPath == HistoryPath ? "開いた日時" : "更新日時";
         TypeHeaderText.Text = IsTidyResult(CurrentPath) ? "整理案" : "種類";
         ApplyPlanButton.Visibility = CurrentPath is DateSortPath or RenamePath ? Visibility.Visible : Visibility.Collapsed;
@@ -2165,15 +2164,6 @@ public sealed partial class FolderView : UserControl
     /// <summary>お気に入りにできるのは実在の通常フォルダーだけ（PC・履歴・スマホなどは不可）。</summary>
     private bool CanFavorite => !IsVirtual(CurrentPath) && !ShellNamespace.IsShellPath(CurrentPath);
 
-    private void UpdateFavoriteButton()
-    {
-        var on = CanFavorite && Favorites.Contains(CurrentPath);
-        FavoriteToggle.IsEnabled = CanFavorite;
-        FavoriteToggle.IsChecked = on;
-        FavoriteIcon.Glyph = on ? "" : "";
-        ToolTipService.SetToolTip(FavoriteToggle, on ? "お気に入りから外す (Ctrl+D)" : "お気に入りに追加 (Ctrl+D)");
-    }
-
     private void ToggleFavorite()
     {
         if (!CanFavorite) return;
@@ -2181,8 +2171,6 @@ public sealed partial class FolderView : UserControl
         else Favorites.Add(CurrentPath);
         // Changed で全タブのツリーとボタンが更新される
     }
-
-    private void FavoriteToggle_Click(object sender, RoutedEventArgs e) => ToggleFavorite();
 
     private void Favorite_Invoked(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs a)
     {

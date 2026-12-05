@@ -297,10 +297,6 @@
                         </MenuFlyout>
                     </DropDownButton.Flyout>
                 </DropDownButton>
-                <!-- 表示中のフォルダーをお気に入りに追加／解除（ツリーの「お気に入り」に並ぶ） -->
-                <ToggleButton x:Name="FavoriteToggle" Width="36" Height="32" Padding="0" Background="Transparent" BorderThickness="0" Click="FavoriteToggle_Click" ToolTipService.ToolTip="お気に入りに追加 (Ctrl+D)">
-                    <FontIcon x:Name="FavoriteIcon" Glyph="&#xE734;" FontSize="14" />
-                </ToggleButton>
                 <!-- 整頓：表示中のフォルダー（サブフォルダー込み）から、片付けられるものを探して一覧にする -->
                 <DropDownButton x:Name="TidyButton" Height="32" Padding="8,0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="このフォルダーの重複ファイル・空フォルダーを探す">
                     <StackPanel Orientation="Horizontal" Spacing="6">
@@ -400,13 +396,19 @@
                             IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
                             MinHeight="30"
                             Padding="0">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Grid Width="16" Height="16" VerticalAlignment="Center" Opacity="{x:Bind IconOpacity}">
-                                    <Image Source="{x:Bind Icon, Mode=OneWay}" Width="16" Height="16" />
-                                    <FontIcon Glyph="{x:Bind Glyph}" FontSize="14" Visibility="{x:Bind GlyphVisibility, Mode=OneWay}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                                </Grid>
-                                <TextBlock Text="{x:Bind Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Name}" />
-                            </StackPanel>
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="{x:Bind Indent}" Visibility="{x:Bind ContentVisibility}">
+                                    <Grid Width="16" Height="16" VerticalAlignment="Center" Opacity="{x:Bind IconOpacity}">
+                                        <Image Source="{x:Bind Icon, Mode=OneWay}" Width="16" Height="16" />
+                                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="14" Visibility="{x:Bind GlyphVisibility, Mode=OneWay}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                    </Grid>
+                                    <TextBlock Text="{x:Bind Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Name}" />
+                                    <!-- お気に入りの印 -->
+                                    <FontIcon Glyph="&#xE735;" FontSize="10" VerticalAlignment="Center" Visibility="{x:Bind StarVisibility}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                </StackPanel>
+                                <!-- お気に入りとほかの場所の区切り線 -->
+                                <Rectangle Height="1" Margin="0,0,12,0" VerticalAlignment="Center" Visibility="{x:Bind LineVisibility}" Fill="{ThemeResource SeitonPaneBorder}" />
+                            </Grid>
                         </TreeViewItem>
                     </DataTemplate>
                 </TreeView.ItemTemplate>

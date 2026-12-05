@@ -59,13 +59,12 @@ public sealed partial class FolderView
     private void OnFavoritesChanged()
     {
         RebuildFavoriteNodes();
-        UpdateFavoriteButton();
     }
 
     /// <summary>お気に入りの見出し・案内の仮のパス（実在しない。移動やドロップの先にはしない）。</summary>
     private const string FavoritesHeaderPath = "seiton:favorites";
 
-    private static bool IsFavoriteSection(NavNode node) => node.Kind is NavNodeKind.FavoriteHeader or NavNodeKind.FavoriteHint;
+    private static bool IsFavoriteSection(NavNode node) => node.Kind is NavNodeKind.FavoriteHeader or NavNodeKind.FavoriteHint or NavNodeKind.FavoriteEnd;
 
     /// <summary>
     /// お気に入りを、ホーム・履歴の次（上のほう）にまとめて並べ直す。見出し「お気に入り」は常に出し、
@@ -83,7 +82,7 @@ public sealed partial class FolderView
         {
             _navRoots.Insert(at++, new NavNode
             {
-                Name = "ここへフォルダーをドラッグして登録", Path = FavoritesHeaderPath, Kind = NavNodeKind.FavoriteHint,
+                Name = "フォルダーをドラッグ / Ctrl+D で登録", Path = FavoritesHeaderPath, Kind = NavNodeKind.FavoriteHint,
                 HasUnrealizedChildren = false, IsHidden = true,
             });
         }
@@ -95,6 +94,8 @@ public sealed partial class FolderView
             _ = CheckHasChildrenAsync(node);
             LoadNodeIcon(node);
         }
+        // お気に入りと、その下の通常の場所（デスクトップ以降）の区切り線
+        _navRoots.Insert(at, new NavNode { Name = "", Path = FavoritesHeaderPath, Kind = NavNodeKind.FavoriteEnd, HasUnrealizedChildren = false });
         // 表示中のフォルダーがお気に入りなら、ツリーの選択をそちらへ寄せる
         _ = SyncTreeAsync(CurrentPath);
     }

@@ -15,6 +15,7 @@ public enum NavNodeKind
     History,     // 履歴（最近開いたフォルダーの一覧。FolderView.HistoryPath）
     FavoriteHeader, // 「お気に入り」の見出し（押しても移動しない。ここへフォルダーをドロップして登録できる）
     FavoriteHint,   // お気に入りが 0 件のときの案内（同上）
+    FavoriteEnd,    // お気に入りの区切り線（ほかの場所との区別。同上）
 }
 
 /// <summary>ナビゲーションペインのツリーの 1 ノード。子は展開したときに初めて読み込む。</summary>
@@ -86,6 +87,16 @@ public sealed class NavNode : INotifyPropertyChanged
     public bool IsHidden { get; init; }
 
     public double IconOpacity => IsHidden ? 0.5 : 1.0;
+
+    /// <summary>お気に入りのフォルダーは少し字下げし、星の印を付けて、ほかの場所と区別する。</summary>
+    public Thickness Indent => Kind is NavNodeKind.Favorite or NavNodeKind.FavoriteHint ? new Thickness(12, 0, 0, 0) : new Thickness(0);
+
+    public Visibility StarVisibility => Kind == NavNodeKind.Favorite ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>区切り線の行は、アイコンと名前の代わりに線だけを出す。</summary>
+    public Visibility LineVisibility => Kind == NavNodeKind.FavoriteEnd ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility ContentVisibility => Kind == NavNodeKind.FavoriteEnd ? Visibility.Collapsed : Visibility.Visible;
 
     public string Glyph => Kind switch
     {
