@@ -9,6 +9,9 @@ internal static class ColumnLayout
     /// <summary>「変更案」の列のキー。利用者が出し入れする列ではなく、名前の一括変更の画面のときだけ出す。</summary>
     public const string ProposalKey = "Proposal";
 
+    /// <summary>「中身の種類」の列のキー。</summary>
+    public const string DetectedKey = "Detected";
+
     public sealed record Info(string Key, string Title, double DefaultWidth, double MinWidth, bool DefaultVisible);
 
     /// <summary>左から並ぶ順。添え字がそのまま Grid の列番号になる。</summary>
@@ -21,6 +24,7 @@ internal static class ColumnLayout
         new("Type", "種類", 182, 84, true),
         new("Size", "サイズ", 122, 72, true),
         new("Extension", "拡張子", 96, 72, false),
+        new(DetectedKey, "中身の種類", 190, 84, false), // 中身を読んで判定する（表示されている行だけ）
     ];
 
     private static readonly Dictionary<string, double> s_widths = new(AppSettings.Current.ColumnWidths);

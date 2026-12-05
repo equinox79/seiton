@@ -103,6 +103,22 @@ public sealed class FileItem : INotifyPropertyChanged
     /// <summary>「変更案」の列（名前の一括変更の画面だけ）。変わる行の新しい名前。</summary>
     public string Proposal { get; init; } = "";
 
+    private string _contentTypeText = "";
+
+    /// <summary>「中身の種類」の列。中身から判定した種類（例: 画像 (jpeg)）。判定前は空。</summary>
+    public string ContentTypeText
+    {
+        get => _contentTypeText;
+        set
+        {
+            _contentTypeText = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ContentTypeText)));
+        }
+    }
+
+    /// <summary>中身の判定を要求済みか（重複要求を防ぐ）。</summary>
+    public bool ContentTypeRequested { get; set; }
+
     public Visibility LocationVisibility => Location.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
     public string ToolTipText => Location.Length > 0 ? FullPath : Name;

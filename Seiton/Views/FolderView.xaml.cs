@@ -44,7 +44,7 @@ public sealed partial class FolderView : UserControl
     public const string RenamePath = "seiton:rename";
 
     /// <summary>フォルダーではない場所（PC・履歴・整頓の結果）。新規作成・貼り付け・監視などはできない。</summary>
-    private static bool IsVirtual(string path) => path == ComputerPath || path is HistoryPath or DuplicatesPath or EmptyFoldersPath or DateSortPath or RenamePath;
+    private static bool IsVirtual(string path) => path == ComputerPath || path is HistoryPath || IsTidyResult(path);
 
     /// <summary>整頓の結果の一覧（重複・空フォルダー・日付の振り分け案・名前の変更案）。探したフォルダーへ「上へ」で戻れる。</summary>
     private static bool IsTidyResult(string path) => path is DuplicatesPath or EmptyFoldersPath or DateSortPath or RenamePath;
@@ -164,7 +164,7 @@ public sealed partial class FolderView : UserControl
     {
         var list = items.ToList();
         // 履歴は、列見出しで並べ替えるまで「開いた日時」の新しい順（読み込んだ順）のまま
-        if (CurrentPath is HistoryPath or DuplicatesPath or EmptyFoldersPath or DateSortPath or RenamePath && !_historySorted) return list;
+        if ((CurrentPath == HistoryPath || IsTidyResult(CurrentPath)) && !_historySorted) return list;
         list.Sort(CompareItems);
         return list;
     }
@@ -290,6 +290,7 @@ public sealed partial class FolderView : UserControl
                 ColumnLayout.ProposalKey => i.Proposal,
                 "Size" => i.SizeText,
                 "Extension" => i.ExtensionText,
+                ColumnLayout.DetectedKey => i.ContentTypeText,
                 _ => "",
             })
             .Where(t => t.Length > 0)
@@ -332,6 +333,7 @@ public sealed partial class FolderView : UserControl
     /// <summary>見出しと、いま描画されている行の列幅・表示を合わせる。</summary>
     private void ApplyColumnLayout()
     {
+        RequestVisibleContentTypes();
         ApplyColumns(ColumnHeader.ColumnDefinitions);
         foreach (var cell in ColumnHeader.Children.OfType<Grid>())
         {
@@ -686,7 +688,7 @@ public sealed partial class FolderView : UserControl
     private static string NormalizePath(string path)
     {
         if (string.IsNullOrWhiteSpace(path)) return ComputerPath;
-        if (ShellNamespace.IsShellPath(path) || path is HistoryPath or DuplicatesPath or EmptyFoldersPath or DateSortPath or RenamePath) return path; // スマホ等の解析名・履歴・整頓の結果はそのまま
+        if (ShellNamespace.IsShellPath(path) || path == HistoryPath || IsTidyResult(path)) return path; // スマホ等の解析名・履歴・整頓の結果はそのまま
         var full = Path.GetFullPath(path);
         return IsRoot(full) ? Path.GetPathRoot(full)! : full.TrimEnd('\\');
     }
@@ -1439,7 +1441,7 @@ public sealed partial class FolderView : UserControl
             BreadcrumbPanel.Children.Add(name);
 
             // シェルの場所（スマホなど）は子を列挙できないので、「PC」だけに「>」を付ける
-            if (ShellNamespace.IsShellPath(crumb.Path) || crumb.Path is HistoryPath or DuplicatesPath or EmptyFoldersPath or DateSortPath or RenamePath) continue;
+            if (ShellNamespace.IsShellPath(crumb.Path) || crumb.Path == HistoryPath || IsTidyResult(crumb.Path)) continue;
             var chevron = new Button
             {
                 Content = new FontIcon { Glyph = "", FontSize = 10 },
@@ -2025,6 +2027,7 @@ public sealed partial class FolderView : UserControl
 
         // 再利用された行にも、いまの列幅・表示を当てる
         if (sender == FileList && args.ItemContainer.ContentTemplateRoot is Grid row) ApplyRowColumns(row);
+        if (sender == FileList) RequestContentType(item);
 
         // 大・中アイコンはサムネイル、小アイコン・一覧・詳細は 16〜20px のアイコン
         if (sender == FileGrid && _viewMode is ViewMode.Large or ViewMode.Medium)
@@ -2037,6 +2040,39 @@ public sealed partial class FolderView : UserControl
 
         if (item.Icon is not null || item.IconFailed) return;
         _ = LoadIconAsync(item);
+    }
+
+    /// <summary>「中身の種類」の列が出ているとき、表示された行のファイルの中身を判定する（結果は覚えるので 2 回目からは速い）。</summary>
+    private void RequestContentType(FileItem item)
+    {
+        if (item.ContentTypeRequested || item.Kind != FileItemKind.File || ShellNamespace.IsShellPath(item.FullPath)) return;
+        if (!ColumnLayout.IsVisible(ColumnLayout.All[^1])) return;
+
+        item.ContentTypeRequested = true;
+        _ = DetectContentTypeAsync(item);
+    }
+
+    private async Task DetectContentTypeAsync(FileItem item)
+    {
+        var type = await ContentTypes.DetectAsync(item.FullPath);
+        if (type is null)
+        {
+            item.ContentTypeRequested = false; // 読めなかった。次に表示されたときにまた試す
+            return;
+        }
+
+        item.ContentTypeText = type.DisplayText;
+        ContentTypes.ScheduleSave();
+    }
+
+    /// <summary>列を出したとき、すでに描画されている行の判定を始める。</summary>
+    private void RequestVisibleContentTypes()
+    {
+        if (FileList.ItemsPanelRoot is not Panel panel) return;
+        foreach (var container in panel.Children.OfType<ListViewItem>())
+        {
+            if (container.Content is FileItem item) RequestContentType(item);
+        }
     }
 
     private const double ThumbnailSize = 96;
@@ -2329,6 +2365,8 @@ public sealed partial class FolderView : UserControl
         PreviewImage.Source = null;
         PreviewText.Text = "";
         PreviewText.Visibility = Visibility.Collapsed;
+        PreviewContentType.Visibility = Visibility.Collapsed;
+        _previewMismatch = null;
 
         var selected = ActiveList.SelectedItems.OfType<FileItem>().ToList();
         if (selected.Count == 0)
@@ -2358,6 +2396,7 @@ public sealed partial class FolderView : UserControl
         try
         {
             var isShell = ShellNamespace.IsShellPath(item.FullPath);
+            if (!isShell && item.Kind == FileItemKind.File) _ = ShowContentTypeAsync(item, cts.Token);
             if (!isShell && item.Kind == FileItemKind.File && ImageExtensions.Contains(extension) && await LoadPreviewImageAsync(item.FullPath, cts.Token))
             {
                 return;
@@ -2383,6 +2422,54 @@ public sealed partial class FolderView : UserControl
         {
             if (!cts.IsCancellationRequested) PreviewText.Text = $"プレビューできません: {ex.Message}";
         }
+    }
+
+    private ExtensionMismatch? _previewMismatch;
+
+    /// <summary>プレビューに「何のファイルか」（中身から判定した種類）を出し、拡張子と食い違うときは直す提案を出す。</summary>
+    private async Task ShowContentTypeAsync(FileItem item, CancellationToken token)
+    {
+        var type = await ContentTypes.DetectAsync(item.FullPath);
+        if (type is null || token.IsCancellationRequested) return;
+
+        var lines = new List<string> { $"中身の種類: {type.DisplayText}" };
+        if (type.Description.Length > 0) lines.Add($"説明: {type.Description}");
+        if (type.MimeType.Length > 0) lines.Add($"MIME: {type.MimeType}");
+        if (!type.IsUnknown) lines.Add($"判定の確かさ: {type.Score:P0}");
+        PreviewContentTypeText.Text = string.Join("\n", lines);
+
+        item.ContentTypeText = type.DisplayText;
+
+        var mismatch = ExtensionMismatchFinder.Check(new FileInfo(item.FullPath), type);
+        _previewMismatch = mismatch;
+        PreviewMismatchBar.Visibility = mismatch is null ? Visibility.Collapsed : Visibility.Visible;
+        if (mismatch is not null)
+        {
+            var ext = Path.GetExtension(item.Name);
+            PreviewMismatchBar.Title = "拡張子と中身が違います";
+            PreviewMismatchBar.Message = $"拡張子は {ext} ですが、中身は {type.DisplayText} のようです。" +
+                (mismatch.Problem is null ? $" 「{mismatch.NewName}」に直せます。" : $" ただし直した名前は使えません（{mismatch.Problem}）。");
+            PreviewFixButton.Content = $".{mismatch.NewExtension} に直す";
+            PreviewFixButton.IsEnabled = mismatch.Problem is null;
+        }
+        PreviewContentType.Visibility = Visibility.Visible;
+        ContentTypes.ScheduleSave();
+    }
+
+    private async void PreviewFix_Click(object sender, RoutedEventArgs e)
+    {
+        if (_previewMismatch is not { Problem: null } m) return;
+        PreviewFixButton.IsEnabled = false;
+        try
+        {
+            await FileOperations.RenameManyAsync(Hwnd, [(m.File.FullName, m.NewName)], "拡張子の修正");
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"拡張子を直せません: {ex.Message}";
+        }
+        _previewMismatch = null;
+        _ = UpdatePreviewAsync();
     }
 
     private async Task<bool> LoadPreviewImageAsync(string path, CancellationToken token)

@@ -60,6 +60,7 @@ public sealed partial class MainWindow : Window
 
     private void MainWindow_Closed(object sender, WindowEventArgs args)
     {
+        ContentTypes.Save();
         var settings = AppSettings.Current;
         var maximized = AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized };
         settings.Maximized = maximized;

@@ -47,6 +47,8 @@ dotnet build D:\tools\seiton\Seiton -nologo -v q
   - `ShellContextMenu` — `IContextMenu`/2/3 によるエクスプローラーと同じ右クリックメニュー。サブメニュー描画のため `SetWindowSubclass` で転送。「開く」「名前の変更」はアプリ側で横取り。
   - `FileOperations` — `IFileOperation`（コピー・移動・名前変更・ごみ箱への削除）、アプリ自前の元に戻す履歴（Ctrl+Z）、クリップボード読み取り（`CF_HDROP` と Preferred DropEffect）。
   - `ColumnLayout` — 詳細表示の列（名前・更新日時・作成日時・種類・サイズ・拡張子）の幅と表示を全タブで共有・保存。`Changed` イベントで各 `FolderView` が見出しと描画中の行へ反映する。
+  - `ContentTypeService` / `ContentTypes` — 中身の種類の判定（Google Magika。NuGet `MagikaNet` 2.0.1、ネイティブ DLL 約 22 MB）。詳細表示の「中身の種類」列（`ColumnLayout.DetectedKey`、既定は非表示。見出しの右クリックで出す）に、表示された行だけ遅延で出す（`RequestContentType`）。注意点: MagikaNet は**パスを渡すと日本語・全角記号の名前のファイルを開けない**ため、先頭 2KB + 末尾 2KB（小さいファイルは全部）を自分で読んで `DetectBytes` に渡す（先頭だけだと 1 割ずれる。実測 1 件 約 2.4 ms）。結果はパス・サイズ・更新日時を鍵に `%LOCALAPPDATA%\Seiton\contenttypes.json` に保存。`NativeResolver.Init()` は呼ばない（自動で初期化され、呼ぶと二重登録で例外）。`IContentTypeDetector` で判定器を差し替えられ、テストは偽の判定器と、実際の Magika（日本語名の png）の両方。
+  - 拡張子と中身の食い違い（専用画面は作らず、プレビュー ペインで提案する。`Services\ExtensionMismatchFinder.Check`、`FolderView.ShowContentTypeAsync`）: ファイルを 1 つ選ぶと、ペインの上のほうに「中身の種類: 画像 (png)」・説明・MIME・判定の確かさを出し、拡張子と中身が食い違うときは警告（`InfoBar`）で「拡張子は .pdf ですが、中身は 画像 (png) のようです」と「.png に直す」ボタンを出す（`RenameManyAsync`。Ctrl+Z で戻せる。画面で確認済み）。誤検出を避けるため、中身を確実に判定できた（スコア 0.9 以上）**バイナリ形式だけ**を拡張子と比べ、テキスト系・判定不能は対象外。拡張子のほうも「よく知られた拡張子」か汎用の拡張子（bin・dat・tmp など）のときだけ食い違いとみなす（`.lcthumb` のような知らない拡張子は触らない）。jpg/jpeg、zip と docx/xlsx、exe/dll など同じ形式の別名は `Families` で食い違いにしない。直した名前が既にあるときはボタンを無効にして理由を出す。今後: `ContentReader` の判定への利用（拡張子ではなく中身で読み方を選ぶ）、整理ルール。
   - `AppSettings` — JSON 設定（一時ファイル経由で原子的に保存）。表示形式・並べ替え・プレビュー・隠しファイル表示・拡張子を隠すか、など。
 - `Assets\` — `Seiton.ico`（exe とウィンドウのアイコン。`csproj` の `ApplicationIcon` と出力へのコピー）、`icon-source.webp`（元画像。作り直し用）。
 

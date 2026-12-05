@@ -18,6 +18,9 @@
     <Compile Include="..\Seiton\Services\ContentReader.cs" Link="Seiton\ContentReader.cs" />
     <Compile Include="..\Seiton\Services\AiNamer.cs" Link="Seiton\AiNamer.cs" />
     <Compile Include="..\Seiton\Services\OllamaClient.cs" Link="Seiton\OllamaClient.cs" />
+    <Compile Include="..\Seiton\Services\ContentTypeService.cs" Link="Seiton\ContentTypeService.cs" />
+    <Compile Include="..\Seiton\Services\ContentTypes.cs" Link="Seiton\ContentTypes.cs" />
+    <Compile Include="..\Seiton\Services\ExtensionMismatchFinder.cs" Link="Seiton\ExtensionMismatchFinder.cs" />
     <Compile Include="..\Seiton\Services\FileOperations.cs" Link="Seiton\FileOperations.cs" />
   </ItemGroup>
 
@@ -28,6 +31,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="MagikaNet" Version="2.0.1" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
   </ItemGroup>
 </Project>
