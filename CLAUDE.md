@@ -55,8 +55,9 @@ dotnet build D:\tools\seiton\Seiton -nologo -v q
 ## 実装上の注意点（ハマりどころ）
 
 - 起動時に開く場所（`AppSettings.StartupMode` = Last［前回の続き。既定］/ Default［ユーザー フォルダー］/ Custom［`StartupFolder`］）。決め方は `Services\StartupPlan.Resolve`（存在しない場所は外し、何も開けなければユーザー フォルダー。テストあり）。設定画面は左上のアイコンのメニュー「起動時に開く場所…」。引数でフォルダーを渡したときは設定より優先。
+- zip の中身（`Services\ArchiveLister`、`FolderView.FormatArchiveListing`）: .zip / .cbz を選ぶと、プレビュー ペインに「含まれるファイル N 個（展開後 X）」と中のパス・サイズを 300 項目まで出す（展開はしない）。名前の文字コードは zip で違うため、`Encoding.Latin1` で生のバイトを取り、UTF-8 として読めなければ Shift_JIS で読み直す（`DecodeName`。印なしの UTF-8［Mac・Linux 製］と Shift_JIS の両方をテスト）。壊れた・パスワード付きは「中身を読めません」。zip を一覧でフォルダーのように開く機能は未対応。
 - ショートカット一覧は「?」（Shift+/）または F1。`MainWindow.HookHelpKey` が TabView の KeyDown で受け、文字を入力する欄（TextBox・AutoSuggestBox など）にフォーカスがあるときは出さない。一覧の中身は `MainWindow.Shortcuts` に書いてあるので、ショートカットを足したら更新すること。
-- 配色: Mica の上に白い層が重なって境目が見えにくかったため、一覧とプレビューの背景は `SeitonPaneBackground`（ライト: 灰色 #E9ECF0）、選択行・ホバー行は `ListViewItemBackground*` を `FolderView.xaml` の `ThemeDictionaries` で濃い青灰色に上書きしている。
+- 配色: Mica の上に白い層が重なって境目が見えにくかったため、一覧とプレビューの背景は `SeitonPaneBackground`（ライト: 灰色 #F3F5F8）、選択行・ホバー行は `ListViewItemBackground*` を `FolderView.xaml` の `ThemeDictionaries` で濃い青灰色に上書き（暗すぎるとの声で、背景は一段薄くした）している。
 
 - 元に戻す（Ctrl+Z）はシェルの取り消し記録を呼べない（「元に戻す」はエクスプローラーの表示部分が出す項目で、フォルダー背景メニューには undo が無い）ため、IFileOperationProgressSink で実際にできたパスを記録する自前のスタックで実装している。対象はコピー・移動・名前変更・新規フォルダー・ごみ箱への削除（ごみ箱の中のパスから元へ移動して戻す）。Shift+Delete とシェルの場所の削除は対象外。
 - ListView は F2 / Enter / 文字キーを自分で処理してしまうので、一覧のキーは `PreviewKeyDown` で受ける。Ctrl+V は UserControl のアクセラレーター（空のフォルダーでも効かせるため）。

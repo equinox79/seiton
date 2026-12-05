@@ -2410,6 +2410,15 @@ public sealed partial class FolderView : UserControl
                 return;
             }
 
+            if (!isShell && item.Kind == FileItemKind.File && ArchiveLister.IsArchive(extension))
+            {
+                var listing = await Task.Run(() => ArchiveLister.List(item.FullPath, ArchivePreviewLimit), cts.Token);
+                if (cts.IsCancellationRequested) return;
+                PreviewText.Text = listing is null ? "中身を読めません（壊れている、またはパスワード付きの可能性があります）" : FormatArchiveListing(listing);
+                PreviewText.Visibility = Visibility.Visible;
+                return;
+            }
+
             // それ以外はシェルの大きいサムネイル（動画・PDF などはシェル拡張があれば中身が出る）
             var scale = XamlRoot?.RasterizationScale ?? 1.0;
             var thumbnail = await IconProvider.GetThumbnailAsync(item.FullPath, (int)Math.Round(256 * scale), cts.Token);
@@ -2422,6 +2431,21 @@ public sealed partial class FolderView : UserControl
         {
             if (!cts.IsCancellationRequested) PreviewText.Text = $"プレビューできません: {ex.Message}";
         }
+    }
+
+    private const int ArchivePreviewLimit = 300;
+
+    /// <summary>zip の中身: 「N 個のファイル（展開後 X）」と、パス・サイズの一覧。</summary>
+    private static string FormatArchiveListing(ArchiveListing listing)
+    {
+        if (listing.Entries.Count == 0) return "空の zip です";
+        var lines = new List<string> { $"含まれるファイル: {listing.TotalFiles:N0} 個（展開後 {FormatBytes(listing.TotalSize)}）", "" };
+        foreach (var e in listing.Entries)
+        {
+            lines.Add(e.IsFolder ? e.Path + "\\" : $"{e.Path}  ({FormatBytes(e.Size)})");
+        }
+        if (listing.Truncated) lines.Add($"… 先頭の {listing.Entries.Count:N0} 項目だけ表示しています");
+        return string.Join("\n", lines);
     }
 
     private ExtensionMismatch? _previewMismatch;

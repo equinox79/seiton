@@ -10,10 +10,10 @@
         <!-- 全体が白っぽくて境目が見えにくいため、一覧・プレビューの背景を少し灰色にし、選択・ホバーの行を濃くする -->
         <ResourceDictionary.ThemeDictionaries>
             <ResourceDictionary x:Key="Light">
-                <SolidColorBrush x:Key="SeitonPaneBackground" Color="#E9ECF0" />
-                <SolidColorBrush x:Key="SeitonPaneBorder" Color="#C9CED6" />
-                <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="#DCE2EA" />
-                <SolidColorBrush x:Key="ListViewItemBackgroundPressed" Color="#D2DAE5" />
+                <SolidColorBrush x:Key="SeitonPaneBackground" Color="#F3F5F8" />
+                <SolidColorBrush x:Key="SeitonPaneBorder" Color="#D5DAE1" />
+                <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="#E7EBF1" />
+                <SolidColorBrush x:Key="ListViewItemBackgroundPressed" Color="#DCE3EC" />
                 <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#C4D9F2" />
                 <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#B7D0EE" />
                 <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="#AAC6E8" />

@@ -22,6 +22,7 @@
     <Compile Include="..\Seiton\Services\ContentTypes.cs" Link="Seiton\ContentTypes.cs" />
     <Compile Include="..\Seiton\Services\ExtensionMismatchFinder.cs" Link="Seiton\ExtensionMismatchFinder.cs" />
     <Compile Include="..\Seiton\Services\StartupPlan.cs" Link="Seiton\StartupPlan.cs" />
+    <Compile Include="..\Seiton\Services\ArchiveLister.cs" Link="Seiton\ArchiveLister.cs" />
     <Compile Include="..\Seiton\Services\FileOperations.cs" Link="Seiton\FileOperations.cs" />
   </ItemGroup>
 
