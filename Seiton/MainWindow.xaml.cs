@@ -25,6 +25,8 @@ public sealed partial class MainWindow : Window
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(DragRegion);
+        ApplyCaptionButtonColors();
+        if (Content is FrameworkElement themed) themed.ActualThemeChanged += (_, _) => ApplyCaptionButtonColors();
         RestoreBounds();
 
         foreach (var path in startPaths)
@@ -44,6 +46,24 @@ public sealed partial class MainWindow : Window
         Tabs.TabItemsChanged += (_, _) => SaveTabs();
         Tabs.SelectionChanged += (_, _) => SaveTabs();
         SaveTabs();
+    }
+
+    /// <summary>最小化・最大化・閉じるのボタンは、既定だと Mica の上で薄い灰色（ウィンドウが非アクティブだと特に）で見えにくいので、色を決める。</summary>
+    private void ApplyCaptionButtonColors()
+    {
+        var dark = (Content as FrameworkElement)?.ActualTheme == ElementTheme.Dark;
+        var titleBar = AppWindow.TitleBar;
+        var ink = dark ? Windows.UI.Color.FromArgb(255, 235, 237, 240) : Windows.UI.Color.FromArgb(255, 32, 36, 42);
+        var inactive = dark ? Windows.UI.Color.FromArgb(255, 170, 175, 183) : Windows.UI.Color.FromArgb(255, 88, 94, 104);
+        var hover = dark ? Windows.UI.Color.FromArgb(40, 255, 255, 255) : Windows.UI.Color.FromArgb(40, 0, 0, 0);
+        titleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
+        titleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
+        titleBar.ButtonForegroundColor = ink;
+        titleBar.ButtonInactiveForegroundColor = inactive;
+        titleBar.ButtonHoverForegroundColor = ink;
+        titleBar.ButtonHoverBackgroundColor = hover;
+        titleBar.ButtonPressedForegroundColor = ink;
+        titleBar.ButtonPressedBackgroundColor = hover;
     }
 
     private bool _tabsReady; // 起動時のタブを並べ終えるまでは保存しない（途中の状態で上書きしないため）
@@ -144,6 +164,7 @@ public sealed partial class MainWindow : Window
         {
             Header = "…",
             IconSource = defaultIcon,
+            MinWidth = 130, // 短い名前でもタブが細くなりすぎないように
             Content = view,
         };
         view.TitleChanged += (_, title) =>

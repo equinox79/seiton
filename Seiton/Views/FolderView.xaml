@@ -320,11 +320,23 @@
                 <Button x:Name="ApplyPlanButton" Visibility="Collapsed" Height="32" Padding="10,0" Click="ApplyPlan_Click" Style="{StaticResource AccentButtonStyle}" ToolTipService.ToolTip="一覧の案を実行する（名前の一括変更では、選択した行だけ）">
                     <TextBlock x:Name="ApplyPlanText" Text="この案で実行" FontSize="12" />
                 </Button>
-                <ToggleButton x:Name="PreviewToggle" Width="36" Height="32" Padding="0" Background="Transparent" BorderThickness="0" Click="PreviewToggle_Click" ToolTipService.ToolTip="プレビュー ウィンドウ (Alt+P)">
-                    <FontIcon Glyph="&#xE8A1;" FontSize="14" />
-                </ToggleButton>
             </StackPanel>
 
+            <!-- プレビュー ウィンドウ：右の隅。オンのときも主張しすぎないよう、薄い灰色の背景だけにする -->
+            <ToggleButton x:Name="PreviewToggle" Grid.Row="1" Grid.Column="2" HorizontalAlignment="Right" Width="36" Height="32" Padding="0" Background="Transparent" BorderThickness="0" Click="PreviewToggle_Click" ToolTipService.ToolTip="プレビュー ウィンドウ (Alt+P)">
+                <ToggleButton.Resources>
+                    <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="{ThemeResource SubtleFillColorSecondary}" />
+                    <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="{ThemeResource SubtleFillColorTertiary}" />
+                    <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="{ThemeResource SubtleFillColorTertiary}" />
+                    <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="{ThemeResource TextFillColorPrimary}" />
+                    <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="{ThemeResource TextFillColorPrimary}" />
+                    <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="{ThemeResource TextFillColorSecondary}" />
+                    <SolidColorBrush x:Key="ToggleButtonBorderBrushChecked" Color="Transparent" />
+                    <SolidColorBrush x:Key="ToggleButtonBorderBrushCheckedPointerOver" Color="Transparent" />
+                    <SolidColorBrush x:Key="ToggleButtonBorderBrushCheckedPressed" Color="Transparent" />
+                </ToggleButton.Resources>
+                <FontIcon Glyph="&#xE8A1;" FontSize="14" />
+            </ToggleButton>
             <Grid Grid.Column="1" Margin="6,0,0,0">
                 <!-- 通常はパンくず、クリックで編集用のテキストボックスに切り替え -->
                 <Border

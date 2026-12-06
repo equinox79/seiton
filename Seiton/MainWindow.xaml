@@ -17,6 +17,33 @@
         TabCloseRequested="Tabs_TabCloseRequested"
         TabWidthMode="SizeToContent"
         IsAddTabButtonVisible="True">
+        <TabView.Resources>
+            <ResourceDictionary>
+            <!-- タブの文字まわりに余白を取って、少しゆったりさせる -->
+            <Thickness x:Key="TabViewItemHeaderPadding">14,3,10,3</Thickness>
+            <!-- Mica の上でタブの文字や枠が薄く見えるため、文字を濃く、ホバーを分かりやすくする -->
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="TabViewItemHeaderForeground" Color="#2B2F36" />
+                    <SolidColorBrush x:Key="TabViewItemHeaderForegroundPointerOver" Color="#111418" />
+                    <SolidColorBrush x:Key="TabViewItemHeaderForegroundPressed" Color="#111418" />
+                    <SolidColorBrush x:Key="TabViewItemHeaderForegroundSelected" Color="#000000" />
+                    <SolidColorBrush x:Key="TabViewItemHeaderBackgroundPointerOver" Color="#80FFFFFF" />
+                    <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="TabViewItemHeaderCloseButtonForeground" Color="#3B3F45" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="TabViewItemHeaderForeground" Color="#D5D8DE" />
+                    <SolidColorBrush x:Key="TabViewItemHeaderForegroundPointerOver" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="TabViewItemHeaderForegroundPressed" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="TabViewItemHeaderForegroundSelected" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="TabViewItemHeaderBackgroundPointerOver" Color="#33FFFFFF" />
+                    <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="#3A3C41" />
+                    <SolidColorBrush x:Key="TabViewItemHeaderCloseButtonForeground" Color="#D5D8DE" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            </ResourceDictionary>
+        </TabView.Resources>
         <TabView.TabStripHeader>
             <!-- 左上のアイコン。押すとアプリのメニュー（中身は MainWindow.xaml.cs の BuildAppMenu） -->
             <Button
@@ -34,7 +61,8 @@
         </TabView.TabStripHeader>
         <TabView.TabStripFooter>
             <!-- タイトルバーとしてドラッグできる領域 -->
-            <Grid x:Name="DragRegion" MinWidth="120" Background="Transparent" />
+            <!-- 最小化・最大化・閉じる（46 × 3 = 138）に「+」やタブが重ならないよう、それより広く取る -->
+            <Grid x:Name="DragRegion" MinWidth="152" Background="Transparent" />
         </TabView.TabStripFooter>
         <TabView.KeyboardAccelerators>
             <KeyboardAccelerator Key="T" Modifiers="Control" Invoked="NewTab_Invoked" />
