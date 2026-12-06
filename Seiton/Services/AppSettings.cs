@@ -12,8 +12,14 @@ internal sealed class AppSettings
     public string SortColumn { get; set; } = "Name";
     public bool SortDescending { get; set; }
     public bool PreviewPane { get; set; }
+
+    /// <summary>アイコン表示のグループ化: None（なし）/ Type（種類）。</summary>
+    public string GroupBy { get; set; } = "None";
     public bool ShowHidden { get; set; } = true;
     public bool HideExtensions { get; set; }
+
+    /// <summary>名前が「.」で始まるファイル・フォルダー（.git など）を一覧に出すか。</summary>
+    public bool ShowDotFiles { get; set; } = true;
 
     /// <summary>詳細表示の列の幅（キーは列名）。未設定の列は既定の幅。</summary>
     public Dictionary<string, double> ColumnWidths { get; set; } = new();

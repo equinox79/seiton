@@ -86,6 +86,7 @@ public sealed partial class FolderView : UserControl
         AppSettings.Current.ViewMode = mode.ToString(); // 新しいタブ・次回起動に引き継ぐ
         AppSettings.Current.Save();
         ApplyViewMode();
+        BindGrid();
 
         ActiveList.SelectedItems.Clear();
         foreach (var item in selected) ActiveList.SelectedItems.Add(item);
@@ -117,7 +118,8 @@ public sealed partial class FolderView : UserControl
 
         // 一覧は上から下へ並べて右へ続ける（横スクロール）。それ以外は左から右へ並べて下へ続ける（縦スクロール）
         var columns = _viewMode == ViewMode.List;
-        FileGrid.ItemsPanel = (ItemsPanelTemplate)Resources[columns ? "WrapColumnsPanel" : "WrapRowsPanel"];
+        _gridGrouped = GroupingActive;
+        FileGrid.ItemsPanel = GroupingActive ? GroupPanelFor(_viewMode) : (ItemsPanelTemplate)Resources[columns ? "WrapColumnsPanel" : "WrapRowsPanel"];
         ScrollViewer.SetHorizontalScrollMode(FileGrid, columns ? ScrollMode.Enabled : ScrollMode.Disabled);
         ScrollViewer.SetHorizontalScrollBarVisibility(FileGrid, columns ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled);
         ScrollViewer.SetVerticalScrollMode(FileGrid, columns ? ScrollMode.Disabled : ScrollMode.Enabled);
@@ -422,6 +424,8 @@ public sealed partial class FolderView : UserControl
 
         _showHidden = settings.ShowHidden;
         ShowHiddenItem.IsChecked = _showHidden;
+        _showDotFiles = settings.ShowDotFiles;
+        ShowDotFilesItem.IsChecked = _showDotFiles;
         if (!_searchMode)
         {
             ApplyDiff(_items, Sort(Filter(_allItems)));
@@ -440,6 +444,7 @@ public sealed partial class FolderView : UserControl
     // ---- 隠しファイルの表示 ----
 
     private bool _showHidden = true;
+    private bool _showDotFiles = true; // 名前が「.」で始まるファイル・フォルダー（Windows の隠し属性とは別）
 
     private void ShowHidden_Click(object sender, RoutedEventArgs e)
     {
@@ -447,6 +452,17 @@ public sealed partial class FolderView : UserControl
         AppSettings.Current.ShowHidden = _showHidden;
         AppSettings.Current.Save();
         if (_searchMode) return; // 検索結果の表示中は、次に一覧を読み込んだときに反映する
+        ApplyDiff(_items, Sort(Filter(_allItems)));
+        UpdateEmptyText();
+        UpdateStatus();
+    }
+
+    private void ShowDotFiles_Click(object sender, RoutedEventArgs e)
+    {
+        _showDotFiles = ShowDotFilesItem.IsChecked;
+        AppSettings.Current.ShowDotFiles = _showDotFiles;
+        AppSettings.Current.Save();
+        if (_searchMode) return;
         ApplyDiff(_items, Sort(Filter(_allItems)));
         UpdateEmptyText();
         UpdateStatus();
@@ -491,8 +507,13 @@ public sealed partial class FolderView : UserControl
         _sortColumn = Enum.TryParse<SortColumn>(settings.SortColumn, out var column) ? column : SortColumn.Name;
         _sortDescending = settings.SortDescending;
         _previewVisible = settings.PreviewPane;
+        _groupByType = settings.GroupBy == "Type";
+        GroupNoneItem.IsChecked = !_groupByType;
+        GroupTypeItem.IsChecked = _groupByType;
         _showHidden = settings.ShowHidden;
         ShowHiddenItem.IsChecked = _showHidden;
+        _showDotFiles = settings.ShowDotFiles;
+        ShowDotFilesItem.IsChecked = _showDotFiles;
         FileItem.HideExtensions = settings.HideExtensions;
         ShowExtensionsItem.IsChecked = !FileItem.HideExtensions;
         ExtensionsVisibilityChanged += OnExtensionsVisibilityChanged;
@@ -1101,9 +1122,122 @@ public sealed partial class FolderView : UserControl
 
     private void SetItems(List<FileItem> items)
     {
+        _items.CollectionChanged -= Items_CollectionChanged;
         _items = new ObservableCollection<FileItem>(items);
+        _items.CollectionChanged += Items_CollectionChanged;
         FileList.ItemsSource = _items;
-        FileGrid.ItemsSource = _items;
+        BindGrid();
+    }
+
+    // ---- アイコン表示のグループ化 ----
+
+    private bool _gridGrouped;                                   // いまの ItemsPanel がグループ化用か
+    private bool _groupByType;                                 // 種類でグループ化する設定
+    private readonly ObservableCollection<FileGroup> _groups = new();
+    private readonly HashSet<string> _collapsedGroups = new();   // 畳んでいるグループ（キー）
+    private bool _groupSyncQueued;
+    /// <summary>グループ化して見せるか。アイコン表示（大・中・小）の通常のフォルダーだけ。詳細・一覧・仮の場所（PC・履歴・整頓の結果）は対象外。</summary>
+    private bool GroupingActive => _groupByType && _viewMode is ViewMode.Large or ViewMode.Medium or ViewMode.Small && !IsVirtual(CurrentPath);
+
+    /// <summary>アイコン表示の一覧の元を、グループ化の有無に合わせてつなぎ直す。</summary>
+    /// <summary>グループの中の並べ方。1 つ分の大きさを決めて固定する（名前が 1 行か 2 行か、サムネイルが届いたかで高さが変わって、スクロール位置がずれないように）。</summary>
+    private static ItemsPanelTemplate GroupPanelFor(ViewMode mode)
+    {
+        var (width, height) = mode switch
+        {
+            ViewMode.Medium => (100, 120),
+            ViewMode.Small => (244, 32),
+            _ => (124, 166),
+        };
+        return (ItemsPanelTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(
+            "<ItemsPanelTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>" +
+            $"<ItemsWrapGrid Orientation='Horizontal' GroupHeaderPlacement='Top' ItemWidth='{width}' ItemHeight='{height}' />" +
+            "</ItemsPanelTemplate>");
+    }
+
+    private void BindGrid()
+    {
+        if (_gridGrouped != GroupingActive) ApplyViewMode(); // グループ化の有無で並べ方（パネル）が変わる
+        if (!GroupingActive)
+        {
+            FileGrid.ItemsSource = _items;
+            return;
+        }
+        _groups.Clear();
+        SyncGroups();
+
+        FileGrid.ItemsSource = new Microsoft.UI.Xaml.Data.CollectionViewSource { IsSourceGrouped = true, Source = _groups }.View;
+
+
+
+    }
+
+    private void Items_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (!GroupingActive || _groupSyncQueued) return;
+        _groupSyncQueued = true; // 差分更新は 1 件ずつ通知が来るので、まとめて 1 回だけ組み直す
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _groupSyncQueued = false;
+            if (GroupingActive) SyncGroups();
+        });
+    }
+
+    private static (string Key, string Title) GroupOf(FileItem item) =>
+        item.Kind == FileItemKind.Folder ? ("0", "フォルダー")
+        : ("1" + item.TypeName, item.TypeName.Length > 0 ? item.TypeName : "ファイル");
+
+    /// <summary>`_items`（並べ替え済み）から、グループの中身を差分で作り直す（選択とスクロール位置を保つ）。</summary>
+    private void SyncGroups()
+    {
+        var desired = _items
+            .GroupBy(GroupOf)
+            .OrderBy(g => g.Key.Key, StringComparer.CurrentCultureIgnoreCase) // フォルダーが先頭、あとは種類名の順
+            .ToList();
+
+        var keep = new HashSet<string>(desired.Select(g => g.Key.Key));
+        for (var i = _groups.Count - 1; i >= 0; i--)
+        {
+            if (!keep.Contains(_groups[i].Key)) _groups.RemoveAt(i);
+        }
+
+        for (var i = 0; i < desired.Count; i++)
+        {
+            var (key, title) = desired[i].Key;
+            var group = _groups.FirstOrDefault(g => g.Key == key);
+            if (group is null)
+            {
+                group = new FileGroup(key, title);
+                _groups.Insert(i, group);
+            }
+            else if (_groups.IndexOf(group) != i)
+            {
+                _groups.Move(_groups.IndexOf(group), i);
+            }
+
+            var collapsed = _collapsedGroups.Contains(key);
+            group.Update(title, desired[i].Count(), collapsed);
+            ApplyDiff(group, collapsed ? new List<FileItem>() : desired[i].ToList());
+        }
+    }
+
+    private void GroupHeader_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: FileGroup group }) return;
+        if (!_collapsedGroups.Remove(group.Key)) _collapsedGroups.Add(group.Key);
+        SyncGroups();
+    }
+
+    private void GroupBy_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string tag }) return;
+        _groupByType = tag == "Type";
+        AppSettings.Current.GroupBy = tag;
+        AppSettings.Current.Save();
+        GroupNoneItem.IsChecked = !_groupByType;
+        GroupTypeItem.IsChecked = _groupByType;
+        ApplyViewMode();
+        BindGrid();
     }
 
     // ---- 検索 ----
@@ -1117,6 +1251,7 @@ public sealed partial class FolderView : UserControl
     private IEnumerable<FileItem> Filter(IEnumerable<FileItem> items)
     {
         if (!_showHidden) items = items.Where(i => !i.IsHidden);
+        if (!_showDotFiles) items = items.Where(i => !i.Name.StartsWith('.'));
         return _filter.Length == 0 ? items : items.Where(i => i.Name.Contains(_filter, StringComparison.CurrentCultureIgnoreCase));
     }
 
@@ -2085,7 +2220,12 @@ public sealed partial class FolderView : UserControl
         if (sender == FileList && args.ItemContainer.ContentTemplateRoot is Grid row) ApplyRowColumns(row);
         if (sender == FileList) RequestContentType(item);
 
-        // 大・中アイコンはサムネイル、小アイコン・一覧・詳細は 16〜20px のアイコン
+        RequestItemVisual(sender, item);
+    }
+
+    /// <summary>大・中アイコンはサムネイル、小アイコン・一覧・詳細は 16〜20px のアイコンを、まだなら取りに行く。</summary>
+    private void RequestItemVisual(ListViewBase sender, FileItem item)
+    {
         if (sender == FileGrid && _viewMode is ViewMode.Large or ViewMode.Medium)
         {
             if (item.ThumbnailRequested) return;

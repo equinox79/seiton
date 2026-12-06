@@ -334,6 +334,13 @@ public sealed partial class FolderView
 
     // ---- 表示中のフォルダーとの同期 ----
 
+    /// <summary>パスを含む、上のほうの場所（デスクトップなど）のうち、いちばん深いもの。無ければ null。</summary>
+    private NavNode? FindQuickAccessRoot(string path) => _navRoots
+        .Where(n => n.Kind == NavNodeKind.QuickAccess && n.Path.Length > 0 &&
+            path.StartsWith(Path.TrimEndingDirectorySeparator(n.Path) + "\\", StringComparison.OrdinalIgnoreCase))
+        .OrderByDescending(n => n.Path.Length)
+        .FirstOrDefault();
+
     /// <summary>表示中のフォルダーまでツリーを展開して選択する（エクスプローラーと同じ）。</summary>
     private async Task SyncTreeAsync(string path)
     {
@@ -342,6 +349,26 @@ public sealed partial class FolderView
 
         NavNode? target = _navRoots.FirstOrDefault(n => n.Kind is NavNodeKind.QuickAccess or NavNodeKind.History && SamePath(n.Path, path));
         if (target is null && path == ComputerPath) target = _computerNode;
+
+        // ユーザー フォルダーの下（デスクトップ・ダウンロード・ドキュメントなど、ツリーの上のほうに出している場所の中）は、
+        // PC › C: › Users › … ではなく、その場所のツリーを開く
+        if (target is null && !ShellNamespace.IsShellPath(path) && FindQuickAccessRoot(path) is { } quick)
+        {
+            var qnode = quick;
+            var qcurrent = quick.Path;
+            foreach (var segment in path[Math.Min(Path.TrimEndingDirectorySeparator(qcurrent).Length, path.Length)..].Split('\\', StringSplitOptions.RemoveEmptyEntries))
+            {
+                qcurrent = Path.Combine(qcurrent, segment);
+                await EnsureChildrenAsync(qnode);
+                if (version != _treeSyncVersion) return;
+
+                var child = qnode.Children.FirstOrDefault(c => SamePath(c.Path, qcurrent));
+                if (child is null) break; // 隠しフォルダー等ツリーに出ないもの：一番近い親を選ぶ
+                qnode.IsExpanded = true;
+                qnode = child;
+            }
+            target = qnode;
+        }
 
         if (target is null)
         {

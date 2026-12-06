@@ -13,6 +13,8 @@
             <ResourceDictionary x:Key="Light">
                 <SolidColorBrush x:Key="SeitonPaneBackground" Color="#F3F5F8" />
                 <SolidColorBrush x:Key="SeitonPaneBorder" Color="#D5DAE1" />
+                <SolidColorBrush x:Key="SeitonGroupHeaderBackground" Color="#E1E7EF" />
+                <SolidColorBrush x:Key="SeitonGroupHeaderBackgroundHover" Color="#D3DCE8" />
                 <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="#E7EBF1" />
                 <SolidColorBrush x:Key="ListViewItemBackgroundPressed" Color="#DCE3EC" />
                 <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#C4D9F2" />
@@ -22,6 +24,8 @@
             <ResourceDictionary x:Key="Dark">
                 <SolidColorBrush x:Key="SeitonPaneBackground" Color="#1E1F22" />
                 <SolidColorBrush x:Key="SeitonPaneBorder" Color="#3A3C41" />
+                <SolidColorBrush x:Key="SeitonGroupHeaderBackground" Color="#33363C" />
+                <SolidColorBrush x:Key="SeitonGroupHeaderBackgroundHover" Color="#3F434A" />
             </ResourceDictionary>
         </ResourceDictionary.ThemeDictionaries>
 
@@ -293,8 +297,14 @@
                                 </RadioMenuFlyoutItem.Icon>
                             </RadioMenuFlyoutItem>
                             <MenuFlyoutSeparator />
+                            <MenuFlyoutSubItem Text="グループ化（アイコン表示）">
+                                <RadioMenuFlyoutItem x:Name="GroupNoneItem" Text="なし" GroupName="Group" Tag="None" Click="GroupBy_Click" IsChecked="True" />
+                                <RadioMenuFlyoutItem x:Name="GroupTypeItem" Text="種類" GroupName="Group" Tag="Type" Click="GroupBy_Click" />
+                            </MenuFlyoutSubItem>
+                            <MenuFlyoutSeparator />
                             <ToggleMenuFlyoutItem x:Name="ShowExtensionsItem" Text="ファイル名拡張子" IsChecked="True" Click="ShowExtensions_Click" />
                             <ToggleMenuFlyoutItem x:Name="ShowHiddenItem" Text="隠しファイルを表示" IsChecked="True" Click="ShowHidden_Click" />
+                            <ToggleMenuFlyoutItem x:Name="ShowDotFilesItem" Text="ドットファイル（.で始まる名前）を表示" IsChecked="True" Click="ShowDotFiles_Click" />
                         </MenuFlyout>
                     </DropDownButton.Flyout>
                 </DropDownButton>
@@ -613,6 +623,28 @@
                     DragLeave="FileList_DragLeave"
                     Drop="FileList_Drop"
                     SelectionChanged="FileList_SelectionChanged">
+                    <!-- グループ化しているときの見出し（押すと畳む・開く）と、グループの中の並べ方 -->
+                    <GridView.GroupStyle>
+                        <GroupStyle>
+                            <GroupStyle.HeaderTemplate>
+                                <DataTemplate>
+                                    <Button Click="GroupHeader_Click" CornerRadius="6" Padding="12,7" Margin="0,14,0,6" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                            Background="{ThemeResource SeitonGroupHeaderBackground}" BorderThickness="0">
+                                        <Button.Resources>
+                                            <StaticResource x:Key="ButtonBackground" ResourceKey="SeitonGroupHeaderBackground" />
+                                            <StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="SeitonGroupHeaderBackgroundHover" />
+                                            <StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="SeitonGroupHeaderBackgroundHover" />
+                                        </Button.Resources>
+                                        <StackPanel Orientation="Horizontal" Spacing="10">
+                                            <FontIcon Glyph="{Binding Chevron}" FontSize="11" />
+                                            <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="Bold" />
+                                            <TextBlock Text="{Binding CountText}" FontSize="13" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </GroupStyle.HeaderTemplate>
+                        </GroupStyle>
+                    </GridView.GroupStyle>
                 </GridView>
 
                 <ProgressRing x:Name="LoadingRing" Grid.Row="1" IsActive="False" Width="32" Height="32" />

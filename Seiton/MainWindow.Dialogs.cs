@@ -161,6 +161,7 @@ public sealed partial class MainWindow
 
         // 表示
         var showHidden = new CheckBox { Content = "隠しファイル・フォルダーを表示する", IsChecked = settings.ShowHidden };
+        var showDotFiles = new CheckBox { Content = "ドットファイル（.で始まる名前）を表示する", IsChecked = settings.ShowDotFiles };
         var showExtensions = new CheckBox { Content = "ファイル名の拡張子を表示する", IsChecked = !settings.HideExtensions };
         var preview = new CheckBox { Content = "プレビュー ペインを表示する", IsChecked = settings.PreviewPane };
 
@@ -181,6 +182,7 @@ public sealed partial class MainWindow
         panel.Children.Add(row);
         panel.Children.Add(SectionTitle("表示"));
         panel.Children.Add(showHidden);
+        panel.Children.Add(showDotFiles);
         panel.Children.Add(showExtensions);
         panel.Children.Add(preview);
         panel.Children.Add(SectionTitle("中身を読んで名前を付ける（AI）"));
@@ -223,6 +225,7 @@ public sealed partial class MainWindow
         settings.StartupMode = (custom.IsChecked == true ? StartupMode.Custom : home.IsChecked == true ? StartupMode.Default : StartupMode.Last).ToString();
         if (custom.IsChecked == true) settings.StartupFolder = folder.Text.Trim();
         settings.ShowHidden = showHidden.IsChecked == true;
+        settings.ShowDotFiles = showDotFiles.IsChecked == true;
         settings.HideExtensions = showExtensions.IsChecked != true;
         settings.PreviewPane = preview.IsChecked == true;
         var modelName = model.Text.Trim();
