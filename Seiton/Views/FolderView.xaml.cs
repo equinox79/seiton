@@ -1184,8 +1184,7 @@ public sealed partial class FolderView : UserControl
     }
 
     private static (string Key, string Title) GroupOf(FileItem item) =>
-        item.Kind == FileItemKind.Folder ? ("0", "フォルダー")
-        : ("1" + item.TypeName, item.TypeName.Length > 0 ? item.TypeName : "ファイル");
+        item.Kind == FileItemKind.Folder ? (FileCategories.FolderKey, "フォルダー") : FileCategories.Of(Path.GetExtension(item.Name));
 
     /// <summary>`_items`（並べ替え済み）から、グループの中身を差分で作り直す（選択とスクロール位置を保つ）。</summary>
     private void SyncGroups()

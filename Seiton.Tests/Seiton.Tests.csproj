@@ -13,6 +13,7 @@
     <Compile Include="..\Seiton\Services\NativeMethods.cs" Link="Seiton\NativeMethods.cs" />
     <Compile Include="..\Seiton\Services\BatchRenamer.cs" Link="Seiton\BatchRenamer.cs" />
     <Compile Include="..\Seiton\Services\DateSorter.cs" Link="Seiton\DateSorter.cs" />
+    <Compile Include="..\Seiton\Services\FileCategories.cs" Link="Seiton\FileCategories.cs" />
     <Compile Include="..\Seiton\Services\DuplicateFinder.cs" Link="Seiton\DuplicateFinder.cs" />
     <Compile Include="..\Seiton\Services\EmptyFolderFinder.cs" Link="Seiton\EmptyFolderFinder.cs" />
     <Compile Include="..\Seiton\Services\ContentReader.cs" Link="Seiton\ContentReader.cs" />

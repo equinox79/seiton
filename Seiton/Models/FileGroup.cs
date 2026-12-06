@@ -24,7 +24,7 @@ public sealed class FileGroup : ObservableCollection<FileItem>
 
     public bool Collapsed { get; private set; }
 
-    public string CountText => $"{Total} 項目";
+    public string CountText => Total.ToString("N0");
 
     public string Header => $"{Title}  -  {Total} 項目";
 

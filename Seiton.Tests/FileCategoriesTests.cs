@@ -1,0 +1,29 @@
+using Seiton.Services;
+using Xunit;
+
+namespace Seiton.Tests;
+
+public class FileCategoriesTests
+{
+    [Theory]
+    [InlineData(".png", "画像")]
+    [InlineData(".PNG", "画像")]
+    [InlineData(".webp", "画像")]
+    [InlineData(".wav", "音声")]
+    [InlineData(".mp4", "動画")]
+    [InlineData(".ps1", "スクリプト")]
+    [InlineData(".pdf", "PDF")]
+    [InlineData(".zip", "圧縮")]
+    [InlineData(".lcthumb", "その他")]
+    [InlineData("", "その他")]
+    public void 拡張子から短いラベルに分類する(string extension, string label)
+    {
+        Assert.Equal(label, FileCategories.Of(extension).Label);
+    }
+
+    [Fact]
+    public void フォルダーはどの分類より先に並ぶ()
+    {
+        Assert.True(string.CompareOrdinal(FileCategories.FolderKey, FileCategories.Of(".png").Key) < 0);
+    }
+}

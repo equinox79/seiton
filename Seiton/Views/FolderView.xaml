@@ -638,7 +638,7 @@
                                         <StackPanel Orientation="Horizontal" Spacing="10">
                                             <FontIcon Glyph="{Binding Chevron}" FontSize="11" />
                                             <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="Bold" />
-                                            <TextBlock Text="{Binding CountText}" FontSize="13" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <Border CornerRadius="10" Padding="8,1" VerticalAlignment="Center" Background="{ThemeResource ControlFillColorSecondaryBrush}"><TextBlock Text="{Binding CountText}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /></Border>
                                         </StackPanel>
                                     </Button>
                                 </DataTemplate>
