@@ -692,6 +692,8 @@
                                 </InfoBar.ActionButton>
                             </InfoBar>
                         </StackPanel>
+                        <!-- 名前の提案（中身から考えて、その場で適用できる） -->
+                        <StackPanel x:Name="PreviewRenameHost" Spacing="8" />
                         <Image x:Name="PreviewImage" MaxHeight="480" Stretch="Uniform" HorizontalAlignment="Center" />
                         <TextBlock x:Name="PreviewInfo" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" LineHeight="22" />
                         <!-- ラベルは小さく灰色、値は太く大きく -->

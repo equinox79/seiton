@@ -2590,6 +2590,7 @@ public sealed partial class FolderView : UserControl
         PreviewMismatchBar.Visibility = PreviewContentType.Visibility = Visibility.Collapsed;
         PreviewFileName.Visibility = Visibility.Collapsed;
         PreviewFacts.Children.Clear();
+        PreviewRenameHost.Children.Clear();
         SetPreviewInfo("");
         _previewMismatch = null;
 
@@ -2627,6 +2628,7 @@ public sealed partial class FolderView : UserControl
         {
             var isShell = ShellNamespace.IsShellPath(item.FullPath);
             if (!isShell && item.Kind == FileItemKind.File) _ = ShowContentTypeAsync(item, cts.Token);
+            _ = ShowRenameSuggestionAsync(item, cts.Token);
             if (!isShell && item.Kind == FileItemKind.File && ImageExtensions.Contains(extension) && await LoadPreviewImageAsync(item.FullPath, cts.Token))
             {
                 return;
