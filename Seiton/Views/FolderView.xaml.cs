@@ -2530,6 +2530,8 @@ public sealed partial class FolderView : UserControl
     };
 
     private const int PreviewTextLimit = 64 * 1024;
+    private const long PreviewImageLimit = 30L * 1024 * 1024;      // これより大きい画像はデコードしない
+    private const long PreviewShellLimit = 1024L * 1024 * 1024;    // これより大きいファイルはシェルのサムネイルに渡さない
 
     private void PreviewToggle_Click(object sender, RoutedEventArgs e) => SetPreviewVisible(PreviewToggle.IsChecked == true);
 
@@ -2629,6 +2631,14 @@ public sealed partial class FolderView : UserControl
             var isShell = ShellNamespace.IsShellPath(item.FullPath);
             if (!isShell && item.Kind == FileItemKind.File) _ = ShowContentTypeAsync(item, cts.Token);
             _ = ShowRenameSuggestionAsync(item, cts.Token);
+            // 安全のため、ネットから取得した印のあるファイルと巨大なファイルは、読み解く部品（サードパーティ製のシェル拡張を含む）に渡さない
+            var isPlainFile = !isShell && item.Kind == FileItemKind.File;
+            var untrusted = isPlainFile && await Task.Run(() => ZoneInfo.IsUntrusted(item.FullPath), cts.Token);
+            if (isPlainFile && ImageExtensions.Contains(extension) && item.Size > PreviewImageLimit)
+            {
+                SetPreviewInfo($"画像が大きいため（{FormatBytes(PreviewImageLimit)} 超）、プレビューを出していません。");
+                return;
+            }
             if (!isShell && item.Kind == FileItemKind.File && ImageExtensions.Contains(extension) && await LoadPreviewImageAsync(item.FullPath, cts.Token))
             {
                 return;
@@ -2651,6 +2661,16 @@ public sealed partial class FolderView : UserControl
                 return;
             }
 
+            if (untrusted)
+            {
+                SetPreviewInfo("ネットから取得したファイルのため、プレビューを出していません（プロパティの「許可する」で解除できます）。");
+                return;
+            }
+            if (isPlainFile && item.Size > PreviewShellLimit)
+            {
+                SetPreviewInfo($"ファイルが大きいため（{FormatBytes(PreviewShellLimit)} 超）、プレビューを出していません。");
+                return;
+            }
             // それ以外はシェルの大きいサムネイル（動画・PDF などはシェル拡張があれば中身が出る）
             var scale = XamlRoot?.RasterizationScale ?? 1.0;
             var thumbnail = await IconProvider.GetThumbnailAsync(item.FullPath, (int)Math.Round(256 * scale), cts.Token);
