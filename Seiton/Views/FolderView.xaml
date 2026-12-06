@@ -33,6 +33,7 @@
                             <StackPanel Width="120" Padding="4,8,4,6" Spacing="6">
                                 <Grid Width="96" Height="96" Opacity="{x:Bind IconOpacity}">
                                     <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="Uniform" VerticalAlignment="Bottom" />
+                                    <Border Width="60" Height="32" CornerRadius="6" VerticalAlignment="Bottom" Margin="0,0,0,20" HorizontalAlignment="Center" Background="{x:Bind BadgeBrush, Mode=OneWay}" Visibility="{x:Bind BadgeVisibility, Mode=OneWay}"><TextBlock Text="{x:Bind BadgeText, Mode=OneWay}" FontSize="15" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
                                     <FontIcon Glyph="{x:Bind Glyph}" FontSize="56" Visibility="{x:Bind GlyphVisibility, Mode=OneWay}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                                 </Grid>
                                 <TextBlock
@@ -59,6 +60,7 @@
             <StackPanel Width="96" Padding="4,6,4,4" Spacing="4">
                 <Grid Width="64" Height="64" Opacity="{x:Bind IconOpacity}">
                     <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="Uniform" VerticalAlignment="Bottom" />
+                    <Border Width="40" Height="22" CornerRadius="5" VerticalAlignment="Bottom" Margin="0,0,0,14" HorizontalAlignment="Center" Background="{x:Bind BadgeBrush, Mode=OneWay}" Visibility="{x:Bind BadgeVisibility, Mode=OneWay}"><TextBlock Text="{x:Bind BadgeText, Mode=OneWay}" FontSize="11" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
                     <FontIcon Glyph="{x:Bind Glyph}" FontSize="36" Visibility="{x:Bind GlyphVisibility, Mode=OneWay}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                 </Grid>
                 <TextBlock
@@ -91,6 +93,7 @@
                 </Grid.ColumnDefinitions>
                 <Grid Width="16" Height="16" VerticalAlignment="Center" Opacity="{x:Bind IconOpacity}">
                     <Image Source="{x:Bind Icon, Mode=OneWay}" Width="16" Height="16" />
+                    <Border Width="14" Height="14" CornerRadius="3" VerticalAlignment="Bottom" HorizontalAlignment="Center" Background="{x:Bind BadgeBrush, Mode=OneWay}" Visibility="{x:Bind BadgeVisibility, Mode=OneWay}"></Border>
                     <FontIcon Glyph="{x:Bind Glyph}" FontSize="14" Visibility="{x:Bind GlyphVisibility, Mode=OneWay}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                 </Grid>
                 <TextBlock
@@ -575,6 +578,7 @@
                                     </Grid.ColumnDefinitions>
                                     <Grid Width="20" Height="20" VerticalAlignment="Center" Opacity="{x:Bind IconOpacity}">
                                         <Image Source="{x:Bind Icon, Mode=OneWay}" Width="20" Height="20" />
+                    <Border Width="16" Height="16" CornerRadius="3" VerticalAlignment="Bottom" HorizontalAlignment="Center" Background="{x:Bind BadgeBrush, Mode=OneWay}" Visibility="{x:Bind BadgeVisibility, Mode=OneWay}"></Border>
                                         <FontIcon Glyph="{x:Bind Glyph}" FontSize="18" Visibility="{x:Bind GlyphVisibility, Mode=OneWay}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                                     </Grid>
                                     <TextBlock Grid.Column="1" Text="{x:Bind DisplayName, Mode=OneWay}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="{x:Bind NameVisibility, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind ToolTipText}" />

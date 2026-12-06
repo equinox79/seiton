@@ -35,6 +35,40 @@ internal static class FileCategories
     }
 
     /// <summary>拡張子（「.png」の形）から、並び順のキーと短いラベルを返す。分からなければ「その他」。</summary>
+    /// <summary>中身の判定（Magika のグループ名）から分類を返す。</summary>
+    public static (string Key, string Label) OfGroup(string group) => group switch
+    {
+        "image" => ("10", "画像"),
+        "video" => ("20", "動画"),
+        "audio" => ("30", "音声"),
+        "document" => ("41", "文書"),
+        "text" => ("41", "文書"),
+        "archive" => ("50", "圧縮"),
+        "executable_script" => ("60", "スクリプト"),
+        "code" => ("61", "コード"),
+        "executable" => ("70", "アプリ"),
+        "font" => ("80", "フォント"),
+        _ => ("99", "その他"),
+    };
+
+    /// <summary>分類の色（汎用アイコンの代わりに出す札の色）。</summary>
+    public static string ColorOf(string key) => key switch
+    {
+        "10" => "#3A9D6E",
+        "20" => "#8E5BD0",
+        "30" => "#D9822B",
+        "40" => "#D64545",
+        "41" => "#3B7DDB",
+        "42" => "#1F8F6A",
+        "43" => "#D86A2B",
+        "50" => "#B8892B",
+        "60" => "#4A5568",
+        "61" => "#2F80A8",
+        "70" => "#5B6B8C",
+        "80" => "#8A5A8A",
+        _ => "#7A7F87",
+    };
+
     public static (string Key, string Label) Of(string extension) =>
         ByExtension.TryGetValue(extension, out var found) ? found : ("99", "その他");
 }

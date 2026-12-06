@@ -26,4 +26,25 @@ public class FileCategoriesTests
     {
         Assert.True(string.CompareOrdinal(FileCategories.FolderKey, FileCategories.Of(".png").Key) < 0);
     }
+
+    [Theory]
+    [InlineData("image", "画像")]
+    [InlineData("archive", "圧縮")]
+    [InlineData("executable", "アプリ")]
+    [InlineData("code", "コード")]
+    [InlineData("???", "その他")]
+    public void 中身の判定のグループから分類する(string group, string label)
+    {
+        Assert.Equal(label, FileCategories.OfGroup(group).Label);
+    }
+
+    [Fact]
+    public void すべての分類に色がある()
+    {
+        foreach (var extension in new[] { ".png", ".mp4", ".wav", ".pdf", ".docx", ".xlsx", ".pptx", ".zip", ".ps1", ".cs", ".exe", ".ttf", ".zzz" })
+        {
+            var color = FileCategories.ColorOf(FileCategories.Of(extension).Key);
+            Assert.Matches("^#[0-9A-F]{6}$", color);
+        }
+    }
 }

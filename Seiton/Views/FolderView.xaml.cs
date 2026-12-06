@@ -2270,6 +2270,29 @@ public sealed partial class FolderView : UserControl
         }
     }
 
+    /// <summary>シェルが白紙の汎用アイコンを返した種類は、拡張子の文字と分類の色の札に置き換える。拡張子で分類できないときは、中身の判定で色を決める。</summary>
+    private void ApplyBadge(FileItem item)
+    {
+        if (item.BadgeRequested || item.Kind != FileItemKind.File || ShellNamespace.IsShellPath(item.FullPath)) return;
+        item.BadgeRequested = true;
+
+        var extension = Path.GetExtension(item.Name);
+        var text = extension.Length > 1 ? extension[1..].ToUpperInvariant() : "?";
+        if (text.Length > 5) text = text[..4] + "…";
+        var (key, label) = FileCategories.Of(extension);
+        item.SetBadge(text, FileCategories.ColorOf(key));
+        if (label == "その他") _ = RefineBadgeAsync(item, text);
+    }
+    private static async Task RefineBadgeAsync(FileItem item, string text)
+    {
+        var type = await ContentTypes.DetectAsync(item.FullPath);
+        if (type is null || type.IsUnknown || type.Score < ExtensionMismatchFinder.MinScore) return;
+        var (key, _) = FileCategories.OfGroup(type.Group);
+        item.SetBadge(text, FileCategories.ColorOf(key));
+        item.ContentTypeText = type.DisplayText;
+        ContentTypes.ScheduleSave();
+    }
+
     private const double ThumbnailSize = 96;
 
     private async Task LoadThumbnailAsync(FileItem item)
@@ -2278,7 +2301,7 @@ public sealed partial class FolderView : UserControl
         var pixelSize = (int)Math.Round(ThumbnailSize * scale);
         try
         {
-            var thumbnail = await IconProvider.GetThumbnailAsync(item.FullPath, pixelSize, _thumbnailCts.Token);
+            var (thumbnail, generic) = await IconProvider.GetThumbnailWithGenericAsync(item.FullPath, pixelSize, _thumbnailCts.Token);
             if (thumbnail is null)
             {
                 item.IconFailed = true;
@@ -2286,6 +2309,7 @@ public sealed partial class FolderView : UserControl
             else
             {
                 item.Thumbnail = thumbnail;
+                if (generic) ApplyBadge(item);
             }
         }
         catch (OperationCanceledException)
@@ -2306,6 +2330,7 @@ public sealed partial class FolderView : UserControl
         else
         {
             item.Icon = icon;
+            if (IconProvider.IsGenericIcon(item, pixelSize)) ApplyBadge(item);
         }
     }
 

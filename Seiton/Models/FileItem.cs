@@ -57,6 +57,30 @@ public sealed class FileItem : INotifyPropertyChanged
         }
     }
 
+    // 汎用アイコンの代わりに出す「種類の札」（拡張子の文字と、分類の色）
+    private string _badgeText = "";
+    private SolidColorBrush? _badgeBrush;
+
+    public bool BadgeRequested { get; set; }
+
+    public string BadgeText => _badgeText;
+
+    public SolidColorBrush? BadgeBrush => _badgeBrush;
+
+    public Visibility BadgeVisibility => _badgeBrush is null ? Visibility.Collapsed : Visibility.Visible;
+
+    public void SetBadge(string text, string colorHex)
+    {
+        _badgeText = text;
+        var r = Convert.ToByte(colorHex.Substring(1, 2), 16);
+        var g = Convert.ToByte(colorHex.Substring(3, 2), 16);
+        var b = Convert.ToByte(colorHex.Substring(5, 2), 16);
+        _badgeBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(255, r, g, b));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(BadgeText)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(BadgeBrush)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(BadgeVisibility)));
+    }
+
     public Visibility GlyphVisibility => _iconFailed ? Visibility.Visible : Visibility.Collapsed;
 
     private bool _isRenaming;
