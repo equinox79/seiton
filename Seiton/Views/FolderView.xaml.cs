@@ -2526,7 +2526,7 @@ public sealed partial class FolderView : UserControl
 
     private void ApplyPreviewVisibility()
     {
-        PreviewColumn.Width = new GridLength(_previewVisible ? 320 : 0);
+        PreviewColumn.Width = new GridLength(_previewVisible ? 360 : 0);
         PreviewPane.Visibility = _previewVisible ? Visibility.Visible : Visibility.Collapsed;
         PreviewToggle.IsChecked = _previewVisible;
     }
@@ -2550,7 +2550,10 @@ public sealed partial class FolderView : UserControl
         PreviewImage.Source = null;
         PreviewText.Text = "";
         PreviewText.Visibility = Visibility.Collapsed;
-        PreviewContentType.Visibility = Visibility.Collapsed;
+        PreviewMismatchBar.Visibility = Visibility.Collapsed;
+        PreviewFileName.Visibility = Visibility.Collapsed;
+        PreviewFacts.Children.Clear();
+        PreviewInfo.Text = "";
         _previewMismatch = null;
 
         var selected = ActiveList.SelectedItems.OfType<FileItem>().ToList();
@@ -2569,14 +2572,19 @@ public sealed partial class FolderView : UserControl
         }
 
         var item = selected[0];
-        PreviewName.Text = item.Name;
-        var info = new List<string> { item.TypeName };
-        if (item.Kind == FileItemKind.File && item.Size is long size) info.Add($"サイズ: {FormatBytes(size)} ({size:N0} バイト)");
-        if (item.Kind == FileItemKind.Drive && item.Size is long free) info.Add($"空き領域: {FormatBytes(free)}");
-        if (item.Modified is DateTime modified) info.Add($"更新日時: {modified:yyyy/MM/dd HH:mm:ss}");
-        if (item.Location.Length > 0) info.Add($"場所: {Path.GetDirectoryName(item.FullPath)}");
-        PreviewInfo.Text = string.Join("\n", info);
-
+        // 主役は「何のファイルか」。判定が届くまでは、登録上の種類を出す（フォルダー・ドライブは名前）
+        var isFile = item.Kind == FileItemKind.File;
+        PreviewName.Text = isFile && item.TypeName.Length > 0 ? item.TypeName : item.Name;
+        if (isFile)
+        {
+            PreviewFileName.Text = MiddleEllipsis(item.Name, 34);
+            ToolTipService.SetToolTip(PreviewFileName, item.Name);
+            PreviewFileName.Visibility = Visibility.Visible;
+        }
+        if (isFile && item.Size is long size) AddFact("サイズ", $"{FormatBytes(size)}（{size:N0} バイト）");
+        if (item.Kind == FileItemKind.Drive && item.Size is long free) AddFact("空き領域", FormatBytes(free));
+        if (item.Modified is DateTime modified) AddFact("更新日時", $"{modified:yyyy/MM/dd HH:mm:ss}");
+        if (item.Location.Length > 0) AddFact("場所", Path.GetDirectoryName(item.FullPath) ?? "");
         var extension = Path.GetExtension(item.FullPath);
         try
         {
@@ -2633,6 +2641,24 @@ public sealed partial class FolderView : UserControl
         return string.Join("\n", lines);
     }
 
+    /// <summary>ラベル（小さく灰色）と値（大きく太く）の組をプレビューに足す。</summary>
+    private void AddFact(string label, string value)
+    {
+        var secondary = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        var pair = new StackPanel { Spacing = 1 };
+        pair.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = secondary });
+        pair.Children.Add(new TextBlock { Text = value, FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+        PreviewFacts.Children.Add(pair);
+    }
+
+    /// <summary>長い名前は、先頭と末尾（拡張子つき）を残して中間を「…」にする。</summary>
+    private static string MiddleEllipsis(string name, int max)
+    {
+        if (name.Length <= max) return name;
+        var tail = Math.Min(Path.GetExtension(name).Length + 8, (max - 1) / 2);
+        return name[..(max - 1 - tail)] + "…" + name[^tail..];
+    }
+
     private ExtensionMismatch? _previewMismatch;
 
     /// <summary>プレビューに「何のファイルか」（中身から判定した種類）を出し、拡張子と食い違うときは直す提案を出す。</summary>
@@ -2641,12 +2667,13 @@ public sealed partial class FolderView : UserControl
         var type = await ContentTypes.DetectAsync(item.FullPath);
         if (type is null || token.IsCancellationRequested) return;
 
-        var lines = new List<string> { $"中身の種類: {type.DisplayText}" };
-        if (type.Description.Length > 0) lines.Add($"説明: {type.Description}");
-        if (type.MimeType.Length > 0) lines.Add($"MIME: {type.MimeType}");
-        if (!type.IsUnknown) lines.Add($"判定の確かさ: {type.Score:P0}");
-        PreviewContentTypeText.Text = string.Join("\n", lines);
-
+        // 見出しを、中身から判定した種類にする。説明と MIME は 1 つにまとめてポイントすると出す
+        if (!type.IsUnknown && type.Score >= ExtensionMismatchFinder.MinScore) // 自信がないときは、見出しを断定しない（登録上の種類のまま）
+        {
+            PreviewName.Text = type.DisplayText;
+            var detail = string.Join(" · ", new[] { type.Description, type.MimeType }.Where(s => s.Length > 0));
+            ToolTipService.SetToolTip(PreviewName, detail.Length > 0 ? detail : null);
+        }
         item.ContentTypeText = type.DisplayText;
 
         var mismatch = ExtensionMismatchFinder.Check(new FileInfo(item.FullPath), type);
@@ -2661,7 +2688,6 @@ public sealed partial class FolderView : UserControl
             PreviewFixButton.Content = $".{mismatch.NewExtension} に直す";
             PreviewFixButton.IsEnabled = mismatch.Problem is null;
         }
-        PreviewContentType.Visibility = Visibility.Visible;
         ContentTypes.ScheduleSave();
     }
 
@@ -2684,7 +2710,7 @@ public sealed partial class FolderView : UserControl
     private async Task<bool> LoadPreviewImageAsync(string path, CancellationToken token)
     {
         var scale = XamlRoot?.RasterizationScale ?? 1.0;
-        var bitmap = new BitmapImage { DecodePixelWidth = (int)Math.Round(320 * scale) }; // 大きな写真も縮小して読む
+        var bitmap = new BitmapImage { DecodePixelWidth = (int)Math.Round(640 * scale) }; // 大きな写真も縮小して読む
         try
         {
             using var stream = File.OpenRead(path);

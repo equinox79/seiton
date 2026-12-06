@@ -14,7 +14,7 @@ internal sealed record ExtensionMismatch(FileInfo File, ContentType Type, string
 /// </summary>
 internal static class ExtensionMismatchFinder
 {
-    private const double MinScore = 0.9;
+    internal const double MinScore = 0.9;
 
     /// <summary>同じ形式の別名（片方が中身の判定、もう片方が拡張子でも食い違いとはみなさない）。</summary>
     private static readonly string[][] Families =

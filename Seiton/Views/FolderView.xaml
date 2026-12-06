@@ -668,11 +668,11 @@
                 BorderThickness="1,1,0,0">
                 <ScrollViewer Padding="16" HorizontalScrollMode="Disabled">
                     <StackPanel Spacing="12">
-                        <TextBlock x:Name="PreviewName" Style="{StaticResource SubtitleTextBlockStyle}" TextWrapping="Wrap" />
-                        <TextBlock x:Name="PreviewInfo" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" LineHeight="22" />
-                        <!-- 中身の種類（中身を読んで判定）。拡張子と食い違うときは、直す提案を出す -->
-                        <StackPanel x:Name="PreviewContentType" Spacing="8" Visibility="Collapsed">
-                            <TextBlock x:Name="PreviewContentTypeText" TextWrapping="Wrap" LineHeight="22" />
+                        <!-- 主役は中身から判定した種類。ファイル名は小さく、長ければ中間を省く -->
+                        <TextBlock x:Name="PreviewName" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                        <TextBlock x:Name="PreviewFileName" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,-8,0,0" Visibility="Collapsed" />
+                        <!-- 拡張子と中身が食い違うときは、直す提案を出す -->
+                        <StackPanel x:Name="PreviewContentType" Spacing="8">
                             <InfoBar
                                 x:Name="PreviewMismatchBar"
                                 Severity="Warning"
@@ -684,7 +684,10 @@
                                 </InfoBar.ActionButton>
                             </InfoBar>
                         </StackPanel>
-                        <Image x:Name="PreviewImage" MaxHeight="360" Stretch="Uniform" HorizontalAlignment="Center" />
+                        <Image x:Name="PreviewImage" MaxHeight="480" Stretch="Uniform" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="PreviewInfo" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" LineHeight="22" />
+                        <!-- ラベルは小さく灰色、値は太く大きく -->
+                        <StackPanel x:Name="PreviewFacts" Spacing="10" />
                         <TextBlock
                             x:Name="PreviewText"
                             FontFamily="Cascadia Mono, Consolas, MS Gothic"
