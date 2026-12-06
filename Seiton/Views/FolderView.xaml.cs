@@ -2555,6 +2555,19 @@ public sealed partial class FolderView : UserControl
         PreviewToggle.IsChecked = _previewVisible;
     }
 
+    /// <summary>プレビューの画像を入れ替える。無いときは場所を空けない。</summary>
+    private void SetPreviewInfo(string text)
+    {
+        PreviewInfo.Text = text;
+        PreviewInfo.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SetPreviewImage(Microsoft.UI.Xaml.Media.ImageSource? source)
+    {
+        PreviewImage.Source = source;
+        PreviewImage.Visibility = source is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private async Task UpdatePreviewAsync()
     {
         _previewCts?.Cancel();
@@ -2571,27 +2584,27 @@ public sealed partial class FolderView : UserControl
             return;
         }
 
-        PreviewImage.Source = null;
+        SetPreviewImage(null);
         PreviewText.Text = "";
-        PreviewText.Visibility = Visibility.Collapsed;
-        PreviewMismatchBar.Visibility = Visibility.Collapsed;
+        PreviewTextCard.Visibility = Visibility.Collapsed;
+        PreviewMismatchBar.Visibility = PreviewContentType.Visibility = Visibility.Collapsed;
         PreviewFileName.Visibility = Visibility.Collapsed;
         PreviewFacts.Children.Clear();
-        PreviewInfo.Text = "";
+        SetPreviewInfo("");
         _previewMismatch = null;
 
         var selected = ActiveList.SelectedItems.OfType<FileItem>().ToList();
         if (selected.Count == 0)
         {
             PreviewName.Text = FolderTitle;
-            PreviewInfo.Text = $"{_items.Count:N0} 個の項目";
+            SetPreviewInfo($"{_items.Count:N0} 個の項目");
             return;
         }
         if (selected.Count > 1)
         {
             var total = selected.Where(i => i.Kind == FileItemKind.File).Sum(i => i.Size ?? 0);
             PreviewName.Text = $"{selected.Count:N0} 個の項目を選択";
-            PreviewInfo.Text = total > 0 ? $"合計 {FormatBytes(total)}" : "";
+            SetPreviewInfo(total > 0 ? $"合計 {FormatBytes(total)}" : "");
             return;
         }
 
@@ -2605,7 +2618,7 @@ public sealed partial class FolderView : UserControl
             ToolTipService.SetToolTip(PreviewFileName, item.Name);
             PreviewFileName.Visibility = Visibility.Visible;
         }
-        if (isFile && item.Size is long size) AddFact("サイズ", $"{FormatBytes(size)}（{size:N0} バイト）");
+        if (isFile && item.Size is long size) AddFact("サイズ", size < 1024 ? $"{size:N0} バイト" : $"{FormatBytes(size)}（{size:N0} バイト）");
         if (item.Kind == FileItemKind.Drive && item.Size is long free) AddFact("空き領域", FormatBytes(free));
         if (item.Modified is DateTime modified) AddFact("更新日時", $"{modified:yyyy/MM/dd HH:mm:ss}");
         if (item.Location.Length > 0) AddFact("場所", Path.GetDirectoryName(item.FullPath) ?? "");
@@ -2623,7 +2636,7 @@ public sealed partial class FolderView : UserControl
                 var text = await Task.Run(() => ReadPreviewText(item.FullPath), cts.Token);
                 if (cts.IsCancellationRequested) return;
                 PreviewText.Text = text;
-                PreviewText.Visibility = Visibility.Visible;
+                PreviewTextCard.Visibility = Visibility.Visible;
                 return;
             }
 
@@ -2632,14 +2645,14 @@ public sealed partial class FolderView : UserControl
                 var listing = await Task.Run(() => ArchiveLister.List(item.FullPath, ArchivePreviewLimit), cts.Token);
                 if (cts.IsCancellationRequested) return;
                 PreviewText.Text = listing is null ? "中身を読めません（壊れている、またはパスワード付きの可能性があります）" : FormatArchiveListing(listing);
-                PreviewText.Visibility = Visibility.Visible;
+                PreviewTextCard.Visibility = Visibility.Visible;
                 return;
             }
 
             // それ以外はシェルの大きいサムネイル（動画・PDF などはシェル拡張があれば中身が出る）
             var scale = XamlRoot?.RasterizationScale ?? 1.0;
             var thumbnail = await IconProvider.GetThumbnailAsync(item.FullPath, (int)Math.Round(256 * scale), cts.Token);
-            if (!cts.IsCancellationRequested) PreviewImage.Source = thumbnail;
+            if (!cts.IsCancellationRequested) SetPreviewImage(thumbnail);
         }
         catch (OperationCanceledException)
         {
@@ -2670,8 +2683,8 @@ public sealed partial class FolderView : UserControl
     {
         var secondary = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
         var pair = new StackPanel { Spacing = 1 };
-        pair.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = secondary });
-        pair.Children.Add(new TextBlock { Text = value, FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+        pair.Children.Add(new TextBlock { Text = label, FontSize = 13, Foreground = secondary });
+        pair.Children.Add(new TextBlock { Text = value, FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
         PreviewFacts.Children.Add(pair);
     }
 
@@ -2702,7 +2715,7 @@ public sealed partial class FolderView : UserControl
 
         var mismatch = ExtensionMismatchFinder.Check(new FileInfo(item.FullPath), type);
         _previewMismatch = mismatch;
-        PreviewMismatchBar.Visibility = mismatch is null ? Visibility.Collapsed : Visibility.Visible;
+        PreviewMismatchBar.Visibility = PreviewContentType.Visibility = mismatch is null ? Visibility.Collapsed : Visibility.Visible;
         if (mismatch is not null)
         {
             var ext = Path.GetExtension(item.Name);
@@ -2745,7 +2758,7 @@ public sealed partial class FolderView : UserControl
             return false; // 対応していない形式はサムネイルに任せる
         }
         if (token.IsCancellationRequested) return true;
-        PreviewImage.Source = bitmap;
+        SetPreviewImage(bitmap);
         return true;
     }
 
