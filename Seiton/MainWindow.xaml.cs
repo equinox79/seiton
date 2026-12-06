@@ -19,7 +19,7 @@ public sealed partial class MainWindow : Window
         var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Seiton.ico");
         if (File.Exists(iconPath)) AppWindow.SetIcon(iconPath);
         // BitmapImage は .ico を読めないため、ボタン用に PNG を使う
-        var pngPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Seiton-256.png");
+        var pngPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Seiton-button.png");
         if (File.Exists(pngPath)) AppIcon.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(pngPath));
         AppMenuButton.Flyout = BuildAppMenu();
 

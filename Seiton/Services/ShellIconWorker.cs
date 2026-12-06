@@ -130,6 +130,18 @@ internal sealed class ShellIconWorker
         {
             for (var i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
         }
+        else
+        {
+            // シェルが返す画素は乗算されていない（ストレート）アルファ。WriteableBitmap は乗算済みを求めるので、そのままだと半透明の縁が明るく浮いて淡く見える
+            for (var i = 0; i < pixels.Length; i += 4)
+            {
+                var a = pixels[i + 3];
+                if (a == 255) continue;
+                pixels[i] = (byte)(pixels[i] * a / 255);
+                pixels[i + 1] = (byte)(pixels[i + 1] * a / 255);
+                pixels[i + 2] = (byte)(pixels[i + 2] * a / 255);
+            }
+        }
 
         return new IconPixels(width, height, pixels);
     }

@@ -119,7 +119,7 @@ public sealed partial class FolderView : UserControl
         // 一覧は上から下へ並べて右へ続ける（横スクロール）。それ以外は左から右へ並べて下へ続ける（縦スクロール）
         var columns = _viewMode == ViewMode.List;
         _gridGrouped = GroupingActive;
-        FileGrid.ItemsPanel = GroupingActive ? GroupPanelFor(_viewMode) : (ItemsPanelTemplate)Resources[columns ? "WrapColumnsPanel" : "WrapRowsPanel"];
+        FileGrid.ItemsPanel = !columns ? GroupPanelFor(_viewMode) : (ItemsPanelTemplate)Resources["WrapColumnsPanel"]; // 大・中・小は項目の大きさを固定（先頭の項目の高さに全体が引きずられて、長い名前が切れるのを防ぐ）
         ScrollViewer.SetHorizontalScrollMode(FileGrid, columns ? ScrollMode.Enabled : ScrollMode.Disabled);
         ScrollViewer.SetHorizontalScrollBarVisibility(FileGrid, columns ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled);
         ScrollViewer.SetVerticalScrollMode(FileGrid, columns ? ScrollMode.Disabled : ScrollMode.Enabled);
@@ -507,9 +507,8 @@ public sealed partial class FolderView : UserControl
         _sortColumn = Enum.TryParse<SortColumn>(settings.SortColumn, out var column) ? column : SortColumn.Name;
         _sortDescending = settings.SortDescending;
         _previewVisible = settings.PreviewPane;
-        _groupByType = settings.GroupBy == "Type";
-        GroupNoneItem.IsChecked = !_groupByType;
-        GroupTypeItem.IsChecked = _groupByType;
+        _groupMode = settings.GroupBy is "Type" or "Modified" ? settings.GroupBy : "None";
+        SyncGroupMenu();
         _showHidden = settings.ShowHidden;
         ShowHiddenItem.IsChecked = _showHidden;
         _showDotFiles = settings.ShowDotFiles;
@@ -1127,12 +1126,42 @@ public sealed partial class FolderView : UserControl
         _items.CollectionChanged += Items_CollectionChanged;
         FileList.ItemsSource = _items;
         BindGrid();
+        QueueItemSizeUpdate();
+    }
+
+    private bool _itemSizeQueued;
+
+    private void QueueItemSizeUpdate()
+    {
+        if (_itemSizeQueued) return;
+        _itemSizeQueued = true;
+        DispatcherQueue.TryEnqueue(() => { _itemSizeQueued = false; UpdateItemSize(); });
+    }
+
+    /// <summary>大・中アイコンの 1 つ分の高さを、いまのフォルダーで一番長い名前の行数（最大 4・3 行）に合わせる。固定のままだと、短い名前ばかりでも行の下が大きく空く。</summary>
+    private void UpdateItemSize()
+    {
+        if (_viewMode is not (ViewMode.Large or ViewMode.Medium)) return;
+        if (FileGrid.ItemsPanelRoot is not ItemsWrapGrid grid) return;
+        var large = _viewMode == ViewMode.Large;
+        var capacity = large ? 14 : 12;      // 1 行に入る幅（半角 1・全角 2 として）。少なめに見積もって切れないようにする
+        var maxLines = large ? 4 : 3;
+        var lines = 1;
+        foreach (var item in _items)
+        {
+            var units = item.DisplayName.Sum(ch => ch < 0x100 ? 1 : 2);
+            lines = Math.Max(lines, (units + capacity - 1) / capacity);
+            if (lines >= maxLines) { lines = maxLines; break; }
+        }
+        var height = large ? 8 + 96 + 6 + lines * 20 + 10 : 6 + 64 + 4 + lines * 17 + 8;
+        if (Math.Abs(grid.ItemHeight - height) > 0.5) grid.ItemHeight = height;
     }
 
     // ---- アイコン表示のグループ化 ----
 
     private bool _gridGrouped;                                   // いまの ItemsPanel がグループ化用か
-    private bool _groupByType;                                 // 種類でグループ化する設定
+    private string _groupMode = "None";                         // グループ化の基準（None / Type / Modified）
+    private bool _groupByType => _groupMode != "None";
     private readonly ObservableCollection<FileGroup> _groups = new();
     private readonly HashSet<string> _collapsedGroups = new();   // 畳んでいるグループ（キー）
     private bool _groupSyncQueued;
@@ -1145,9 +1174,9 @@ public sealed partial class FolderView : UserControl
     {
         var (width, height) = mode switch
         {
-            ViewMode.Medium => (100, 120),
+            ViewMode.Medium => (100, 110),
             ViewMode.Small => (244, 32),
-            _ => (124, 166),
+            _ => (124, 150),
         };
         return (ItemsPanelTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(
             "<ItemsPanelTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>" +
@@ -1183,14 +1212,21 @@ public sealed partial class FolderView : UserControl
         });
     }
 
-    private static (string Key, string Title) GroupOf(FileItem item) =>
-        item.Kind == FileItemKind.Folder ? (FileCategories.FolderKey, "フォルダー") : FileCategories.Of(Path.GetExtension(item.Name));
+    private void SyncGroupMenu()
+    {
+        GroupNoneItem.IsChecked = _groupMode == "None";
+        GroupTypeItem.IsChecked = _groupMode == "Type";
+        GroupModifiedItem.IsChecked = _groupMode == "Modified";
+    }
+
+    private (string Key, string Title) GroupOf(FileItem item) =>
+        _groupMode == "Modified" ? DateGroups.Of(item.Modified, DateTime.Now) : item.Kind == FileItemKind.Folder ? (FileCategories.FolderKey, "フォルダー") : FileCategories.Of(Path.GetExtension(item.Name));
 
     /// <summary>`_items`（並べ替え済み）から、グループの中身を差分で作り直す（選択とスクロール位置を保つ）。</summary>
     private void SyncGroups()
     {
         var desired = _items
-            .GroupBy(GroupOf)
+            .GroupBy(i => GroupOf(i))
             .OrderBy(g => g.Key.Key, StringComparer.CurrentCultureIgnoreCase) // フォルダーが先頭、あとは種類名の順
             .ToList();
 
@@ -1230,11 +1266,10 @@ public sealed partial class FolderView : UserControl
     private void GroupBy_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { Tag: string tag }) return;
-        _groupByType = tag == "Type";
+        _groupMode = tag is "Type" or "Modified" ? tag : "None";
         AppSettings.Current.GroupBy = tag;
         AppSettings.Current.Save();
-        GroupNoneItem.IsChecked = !_groupByType;
-        GroupTypeItem.IsChecked = _groupByType;
+        SyncGroupMenu();
         ApplyViewMode();
         BindGrid();
     }
@@ -2617,8 +2652,7 @@ public sealed partial class FolderView : UserControl
         PreviewName.Text = isFile && item.TypeName.Length > 0 ? item.TypeName : item.Name;
         if (isFile)
         {
-            PreviewFileName.Text = MiddleEllipsis(item.Name, 34);
-            ToolTipService.SetToolTip(PreviewFileName, item.Name);
+            PreviewFileName.Text = item.Name;
             PreviewFileName.Visibility = Visibility.Visible;
         }
         if (isFile && item.Size is long size) AddFact("サイズ", size < 1024 ? $"{size:N0} バイト" : $"{FormatBytes(size)}（{size:N0} バイト）");

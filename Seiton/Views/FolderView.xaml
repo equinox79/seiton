@@ -44,8 +44,9 @@
                                     Text="{x:Bind DisplayName, Mode=OneWay}"
                                     TextAlignment="Center"
                                     TextWrapping="Wrap"
-                                    MaxLines="2"
+                                    MaxLines="4"
                                     TextTrimming="CharacterEllipsis"
+                                    ToolTipService.ToolTip="{x:Bind ToolTipText}"
                                     Visibility="{x:Bind NameVisibility, Mode=OneWay}" />
                                 <TextBox
                                     x:Name="RenameBox"
@@ -71,7 +72,7 @@
                     Text="{x:Bind DisplayName, Mode=OneWay}"
                     TextAlignment="Center"
                     TextWrapping="Wrap"
-                    MaxLines="2"
+                    MaxLines="3"
                     FontSize="12"
                     TextTrimming="CharacterEllipsis"
                     ToolTipService.ToolTip="{x:Bind ToolTipText}"
@@ -307,6 +308,7 @@
                             <MenuFlyoutSubItem Text="グループ化（アイコン表示）">
                                 <RadioMenuFlyoutItem x:Name="GroupNoneItem" Text="なし" GroupName="Group" Tag="None" Click="GroupBy_Click" IsChecked="True" />
                                 <RadioMenuFlyoutItem x:Name="GroupTypeItem" Text="種類" GroupName="Group" Tag="Type" Click="GroupBy_Click" />
+                                <RadioMenuFlyoutItem x:Name="GroupModifiedItem" Text="更新日時" GroupName="Group" Tag="Modified" Click="GroupBy_Click" />
                             </MenuFlyoutSubItem>
                             <MenuFlyoutSeparator />
                             <ToggleMenuFlyoutItem x:Name="ShowExtensionsItem" Text="ファイル名拡張子" IsChecked="True" Click="ShowExtensions_Click" />
@@ -636,12 +638,14 @@
                         <GroupStyle>
                             <GroupStyle.HeaderTemplate>
                                 <DataTemplate>
-                                    <Button Click="GroupHeader_Click" CornerRadius="6" Padding="12,7" Margin="0,14,0,6" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                                            Background="{ThemeResource SeitonGroupHeaderBackground}" BorderThickness="0">
+                                    <Grid ColumnSpacing="10"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <Rectangle Grid.Column="1" Height="1" VerticalAlignment="Center" Margin="0,8,12,0" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                                    <Button Click="GroupHeader_Click" CornerRadius="6" Padding="12,7" Margin="0,14,0,6" HorizontalAlignment="Left" HorizontalContentAlignment="Left"
+                                            Background="Transparent" BorderThickness="0">
                                         <Button.Resources>
-                                            <StaticResource x:Key="ButtonBackground" ResourceKey="SeitonGroupHeaderBackground" />
-                                            <StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="SeitonGroupHeaderBackgroundHover" />
-                                            <StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="SeitonGroupHeaderBackgroundHover" />
+                                            <SolidColorBrush x:Key="ButtonBackground" Color="Transparent" />
+                                            <StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="SubtleFillColorSecondaryBrush" />
+                                            <StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="SubtleFillColorTertiaryBrush" />
                                         </Button.Resources>
                                         <StackPanel Orientation="Horizontal" Spacing="10">
                                             <FontIcon Glyph="{Binding Chevron}" FontSize="11" />
@@ -649,8 +653,22 @@
                                             <Border CornerRadius="10" Padding="8,1" VerticalAlignment="Center" Background="{ThemeResource ControlFillColorSecondaryBrush}"><TextBlock Text="{Binding CountText}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /></Border>
                                         </StackPanel>
                                     </Button>
+                                    </Grid>
                                 </DataTemplate>
                             </GroupStyle.HeaderTemplate>
+                            <GroupStyle.HeaderContainerStyle>
+                                <Style TargetType="GridViewHeaderItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Padding" Value="0" />
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="GridViewHeaderItem">
+                                                <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalContentAlignment="Stretch" />
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </GroupStyle.HeaderContainerStyle>
                         </GroupStyle>
                     </GridView.GroupStyle>
                 </GridView>
@@ -678,7 +696,7 @@
                     <StackPanel Spacing="14">
                         <!-- 主役は中身から判定した種類。ファイル名は小さく、長ければ中間を省く -->
                         <TextBlock x:Name="PreviewName" FontSize="24" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
-                        <TextBlock x:Name="PreviewFileName" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,-10,0,0" Visibility="Collapsed" />
+                        <TextBlock x:Name="PreviewFileName" FontSize="13" TextWrapping="Wrap" IsTextSelectionEnabled="True" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,-10,0,0" Visibility="Collapsed" />
                         <!-- 拡張子と中身が食い違うときは、直す提案を出す -->
                         <StackPanel x:Name="PreviewContentType" Spacing="8">
                             <InfoBar

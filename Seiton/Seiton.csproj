@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
@@ -24,6 +24,7 @@
     <!-- ウィンドウ／タスクバーのアイコン（AppWindow.SetIcon）が実行時に読むため、出力フォルダーへコピーする -->
     <Content Include="Assets\Seiton.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\Seiton-256.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\Seiton-button.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

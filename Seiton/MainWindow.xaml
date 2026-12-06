@@ -56,7 +56,7 @@
                 Background="Transparent"
                 BorderThickness="0"
                 ToolTipService.ToolTip="メニュー">
-                <Image x:Name="AppIcon" Width="18" Height="18" />
+                <Image x:Name="AppIcon" Width="24" Height="24" />
             </Button>
         </TabView.TabStripHeader>
         <TabView.TabStripFooter>
