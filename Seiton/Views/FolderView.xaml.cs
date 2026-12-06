@@ -2629,8 +2629,10 @@ public sealed partial class FolderView : UserControl
         try
         {
             var isShell = ShellNamespace.IsShellPath(item.FullPath);
+            var isPlainFileEarly = !isShell && item.Kind == FileItemKind.File && MediaMetadata.Extensions.Contains(extension);
             if (!isShell && item.Kind == FileItemKind.File) _ = ShowContentTypeAsync(item, cts.Token);
             _ = ShowRenameSuggestionAsync(item, cts.Token);
+            if (isPlainFileEarly) _ = ShowMediaMetadataAsync(item, cts.Token);
             // 安全のため、ネットから取得した印のあるファイルと巨大なファイルは、読み解く部品（サードパーティ製のシェル拡張を含む）に渡さない
             var isPlainFile = !isShell && item.Kind == FileItemKind.File;
             var untrusted = isPlainFile && await Task.Run(() => ZoneInfo.IsUntrusted(item.FullPath), cts.Token);
@@ -2698,6 +2700,16 @@ public sealed partial class FolderView : UserControl
         }
         if (listing.Truncated) lines.Add($"… 先頭の {listing.Entries.Count:N0} 項目だけ表示しています");
         return string.Join("\n", lines);
+    }
+
+    /// <summary>写真・動画の撮影日時・カメラ・露出・位置情報などを、読めたものだけ足す（純粋な .NET のライブラリで読む。シェル拡張は通さない）。</summary>
+    private async Task ShowMediaMetadataAsync(FileItem item, CancellationToken token)
+    {
+        var info = await Task.Run(() => MediaMetadata.Read(item.FullPath), token);
+        if (info is null || token.IsCancellationRequested) return;
+        foreach (var (label, value) in info.Facts) AddFact(label, value);
+        if (info.Gps is var (lat, lon)) AddFact("位置情報", $"{lat:0.0000}, {lon:0.0000}");
+        if (info.Generation is { } gen) AddFact("画像のテキスト情報", gen.Length > 400 ? gen[..400] + "…" : gen);
     }
 
     /// <summary>ラベル（小さく灰色）と値（大きく太く）の組をプレビューに足す。</summary>

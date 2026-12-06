@@ -15,6 +15,7 @@
     <Compile Include="..\Seiton\Services\DateSorter.cs" Link="Seiton\DateSorter.cs" />
     <Compile Include="..\Seiton\Services\FileCategories.cs" Link="Seiton\FileCategories.cs" />
     <Compile Include="..\Seiton\Services\ZoneInfo.cs" Link="Seiton\ZoneInfo.cs" />
+    <Compile Include="..\Seiton\Services\MediaMetadata.cs" Link="Seiton\MediaMetadata.cs" />
     <Compile Include="..\Seiton\Services\DuplicateFinder.cs" Link="Seiton\DuplicateFinder.cs" />
     <Compile Include="..\Seiton\Services\EmptyFolderFinder.cs" Link="Seiton\EmptyFolderFinder.cs" />
     <Compile Include="..\Seiton\Services\ContentReader.cs" Link="Seiton\ContentReader.cs" />
@@ -33,6 +34,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="MetadataExtractor" Version="2.9.3" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="MagikaNet" Version="2.0.1" />
