@@ -13,7 +13,7 @@ public class FileCategoriesTests
     [InlineData(".mp4", "動画")]
     [InlineData(".ps1", "スクリプト")]
     [InlineData(".pdf", "PDF")]
-    [InlineData(".zip", "圧縮")]
+    [InlineData(".zip", "アーカイブファイル")]
     [InlineData(".lcthumb", "その他")]
     [InlineData("", "その他")]
     public void 拡張子から短いラベルに分類する(string extension, string label)
@@ -29,7 +29,7 @@ public class FileCategoriesTests
 
     [Theory]
     [InlineData("image", "画像")]
-    [InlineData("archive", "圧縮")]
+    [InlineData("archive", "アーカイブファイル")]
     [InlineData("executable", "アプリ")]
     [InlineData("code", "コード")]
     [InlineData("???", "その他")]
