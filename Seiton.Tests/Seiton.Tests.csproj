@@ -28,6 +28,13 @@
     <Compile Include="..\Seiton\Services\StartupPlan.cs" Link="Seiton\StartupPlan.cs" />
     <Compile Include="..\Seiton\Services\ArchiveLister.cs" Link="Seiton\ArchiveLister.cs" />
     <Compile Include="..\Seiton\Services\FileOperations.cs" Link="Seiton\FileOperations.cs" />
+    <Compile Include="..\Seiton\Services\MgcGeo.cs" Link="Seiton\MgcGeo.cs" />
+    <Compile Include="..\Seiton\Services\MgcPoi.cs" Link="Seiton\MgcPoi.cs" />
+  </ItemGroup>
+
+  <!-- mgc の正解データ（mgc リポジトリの tests/golden を写したもの）と、それを引くデータ本体。更新の手順は CLAUDE.md -->
+  <ItemGroup>
+    <None Include="TestData\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

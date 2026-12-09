@@ -285,7 +285,8 @@ public sealed partial class MainWindow : Window
             await new ContentDialog
             {
                 Title = "Seiton",
-                Content = $"バージョン {version}\nWinUI 3 製のファイル管理アプリ",
+                Content = $"バージョン {version}\nWinUI 3 製のファイル管理アプリ"
+                    + (GeoPlaces.Attribution is { } geoCredit ? $"\n\n{geoCredit}" : ""),
                 CloseButtonText = "閉じる",
                 XamlRoot = Content.XamlRoot,
             }.ShowAsync();

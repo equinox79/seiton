@@ -2742,7 +2742,12 @@ public sealed partial class FolderView : UserControl
         var info = await Task.Run(() => MediaMetadata.Read(item.FullPath), token);
         if (info is null || token.IsCancellationRequested) return;
         foreach (var (label, value) in info.Facts) AddFact(label, value);
-        if (info.Gps is var (lat, lon)) AddFact("位置情報", $"{lat:0.0000}, {lon:0.0000}");
+        if (info.Gps is var (lat, lon))
+        {
+            // 市区町村名は同梱のデータで引く（通信しない）。引けない場所（海上・国外）は座標だけ
+            if (GeoPlaces.Describe(lat, lon) is { } place) AddFact("撮影地", place);
+            AddFact("位置情報", $"{lat:0.0000}, {lon:0.0000}");
+        }
         if (info.Generation is { } gen) AddFact("画像のテキスト情報", gen.Length > 400 ? gen[..400] + "…" : gen);
     }
 
